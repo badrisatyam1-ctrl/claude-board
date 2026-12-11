@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:">
+<title>Claude Board</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <!-- navigation -->
+  <nav class="nav">
+    <div class="resizer right" data-panel="nav" title="Drag to resize · double-click to reset"></div>
+    <div class="nav-top drag"><span class="brand" title="Claude Board"><svg viewBox="0 0 512 512" aria-hidden="true"><use href="#cbLogo"/></svg></span></div>
+    <button class="acct" id="acctBtn" aria-haspopup="menu">
+      <span class="avatar" id="acctAvatar">C</span>
+      <span class="acct-text"><b id="acctName">Main account</b><small id="acctMail">Checking…</small></span>
+      <svg class="i" viewBox="0 0 16 16"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+    </button>
+
+    <div class="nav-section">
+      <div class="nav-label">Projects <button class="icon-btn sm" id="addProject" title="New project" aria-label="New project"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></div>
+      <div id="projectList"></div>
+    </div>
+
+    <button class="usage-mini" id="usageMini" title="Your Claude usage · click for details">
+      <div class="um-row"><span>5-hour</span><span class="um-bar"><i id="um5"></i></span><b id="um5t">…</b></div>
+      <div class="um-row"><span>Week</span><span class="um-bar"><i id="umW"></i></span><b id="umWt">…</b></div>
+    </button>
+    <div class="nav-foot">
+      <button class="nav-item" id="openSettings"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>Settings</button>
+      <button class="icon-btn" id="themeQuick" title="Switch light / dark" aria-label="Switch light or dark"><svg class="i" viewBox="0 0 16 16"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z"/></svg></button>
+    </div>
+  </nav>
+
+  <!-- workspace -->
+  <main class="main">
+    <header class="bar drag">
+      <div class="crumbs">
+        <span class="pico" id="crumbIcon"></span>
+        <b id="crumbProject">Project</b>
+        <span class="sep">/</span>
+        <span id="crumbRepo">All repositories</span>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-view="board" role="tab"><svg class="i" viewBox="0 0 16 16"><rect x="2" y="2.5" width="3.5" height="11" rx="1"/><rect x="6.25" y="2.5" width="3.5" height="7" rx="1"/><rect x="10.5" y="2.5" width="3.5" height="9" rx="1"/></svg>Board</button>
+        <button class="tab" data-view="list" role="tab"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>List</button>
+        <button class="tab" data-view="devices" role="tab"><svg class="i" viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7 12.5h2"/></svg>Devices</button>
+      </div>
+      <div class="bar-right">
+        <label class="search"><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input id="search" placeholder="Search  ⌘F" spellcheck="false"></label>
+        <button class="btn" id="dailyBtn" title="Write my daily sync update"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>Daily sync</button>
+        <button class="btn" id="toggleTray" title="Show or hide your chats list"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>Chats</button>
+        <button class="btn" id="planeBtn" hidden title="Start chats from Plane tickets"><svg class="i" viewBox="0 0 16 16"><path d="M2 9.5 14 3l-3 11-3.2-3.8L2 9.5z"/></svg>From Plane</button>
+        <button class="btn accent" id="newChat"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New chat</button>
+      </div>
+    </header>
+
+    <div class="work">
+      <aside class="tray" id="tray">
+        <div class="resizer right" data-panel="tray" title="Drag to resize · double-click to reset"></div>
+        <div class="tray-head">
+          <b>Chats</b><span class="count" id="trayCount">0</span>
+          <div class="seg sm" id="trayScope"><button data-scope="project" class="on">Project</button><button data-scope="all">All</button></div>
+        </div>
+        <p class="hint">Drag a chat onto a column to track it.</p>
+        <div class="tray-list" id="sessionList"></div>
+      </aside>
+
+      <section class="canvas">
+        <div class="filters" id="repoFilters"></div>
+        <div class="board" id="board"></div>
+        <div class="list" id="list" hidden></div>
+        <div class="devices" id="devices" hidden></div>
+      </section>
+
+      <!-- chat peek panel -->
+      <section class="peek" id="chat" hidden>
+        <div class="resizer left" data-panel="peek" title="Drag to resize · double-click to reset"></div>
+        <div class="peek-head">
+          <span class="key" id="chatKey"></span>
+          <span class="peek-acct" id="chatAcct"></span>
+          <span class="spacer"></span>
+          <button class="btn ghost sm" id="chatChanges" hidden title="Review the files Claude changed in this chat">± Changes</button>
+          <button class="btn ghost sm" id="chatSummary" hidden title="Explain Claude's last reply in plain words">✦ Summary</button>
+          <button class="btn ghost sm" id="chatBrowser" hidden title="See the page Claude has open">◍ Browser</button>
+          <button class="icon-btn" id="chatFolder" title="Open the folder in Finder" aria-label="Open folder"><svg class="i" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg></button>
+          <button class="icon-btn" id="chatMenu" title="More" aria-label="More actions"><svg class="i" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12.5" cy="8" r=".9"/></svg></button>
+          <button class="icon-btn" id="chatClose" title="Close (Esc)" aria-label="Close"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+        </div>
+        <h2 class="peek-title" id="chatTitle" title="Double-click to rename"></h2>
+        <div class="props">
+          <label>Status<select id="chatCol"></select></label>
+          <label>Priority<select id="chatPrio"></select></label>
+          <label>Repository<select id="chatRepo"></select></label>
+          <label>Claude may<select id="chatMode">
+            <option value="default">Ask before actions</option>
+            <option value="acceptEdits">Edit files freely</option>
+            <option value="plan">Plan first</option>
+            <option value="auto">Auto (Claude decides)</option>
+            <option value="bypassPermissions">Do everything</option>
+          </select></label>
+          <label>Model<select id="chatModel"><option value="">Same as Settings</option><option value="auto">Auto (picks per message)</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option><option value="default">Claude Code default</option></select></label>
+        </div>
+        <div class="branch-line" id="chatBranch"></div>
+        <div class="messages" id="messages"></div>
+        <div class="sumbox" id="sumBox" hidden>
+          <div class="sum-h"><b>✦ Last reply in plain words</b><span class="note" id="sumMeta"></span><span class="spacer"></span><button class="btn ghost sm" id="sumRefresh" type="button">Refresh</button><button class="icon-btn sm" id="sumToggle" type="button" aria-label="Close summary"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
+          <div class="sum-body" id="sumBody"></div>
+        </div>
+        <div class="quick" id="quick" hidden></div>
+        <form class="composer" id="composer">
+          <div class="attachments" id="attachments"></div>
+          <textarea id="input" rows="3" placeholder="Message Claude…  Enter to send · Shift+Enter for a new line"></textarea>
+          <div class="composer-row">
+            <button class="icon-btn" type="button" id="attach" title="Attach images or files" aria-label="Attach"><svg class="i" viewBox="0 0 16 16"><path d="M12.5 7.5 8 12a3 3 0 0 1-4.2-4.2l4.6-4.6a2 2 0 0 1 2.8 2.8L6.6 10.6a1 1 0 0 1-1.4-1.4L9.5 5"/></svg></button>
+            <button class="icon-btn" type="button" id="mic" title="Speak your message" aria-label="Voice"><svg class="i" viewBox="0 0 16 16"><rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/></svg></button>
+            <button class="icon-btn" type="button" id="talk" title="Talk mode: Claude reads replies aloud and listens for your answer" aria-label="Talk mode"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 6v4h2.5l3.5 3V3L5 6z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg></button>
+            <span class="note" id="voiceNote"></span>
+            <span class="spacer"></span>
+            <button class="btn" type="button" id="stop" hidden>Stop</button>
+            <button class="btn accent" type="submit" id="sendBtn">Send<svg class="i" viewBox="0 0 16 16"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- new chat -->
+<dialog class="dlg" id="newDlg">
+  <form method="dialog">
+    <h2>New chat</h2>
+    <input class="big" id="nTitle" placeholder="Title" autocomplete="off">
+    <textarea id="nPrompt" rows="6" placeholder="What should Claude do?"></textarea>
+    <div class="dlg-props">
+      <label>Repository<select id="nRepo"></select></label>
+      <label>Status<select id="nCol"></select></label>
+      <label>Priority<select id="nPrio"></select></label>
+    </div>
+    <div class="dlg-actions">
+      <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+      <span class="spacer"></span>
+      <button class="btn" value="save">Save as card</button>
+      <button class="btn accent" value="start">Start now</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- usage -->
+<dialog class="dlg usage" id="usageDlg">
+  <div class="daily-head"><h2>Usage</h2><span class="spacer"></span>
+    <button class="btn ghost sm" id="usageRefresh" type="button">Refresh</button>
+    <button class="icon-btn" id="usageClose" aria-label="Close"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
+  <section><h3>Plan limits</h3><div id="usageAccts"><p class="note">Asking Claude Code…</p></div></section>
+  <section><h3>Tokens, last 7 days <span class="note" id="usageTotals"></span></h3><div class="u-days" id="usageDays"></div><div class="u-models note" id="usageModels"></div></section>
+  <section><h3>Chats that used the most <span class="seg sm" id="usageTopSeg"><button data-v="today" class="on">Today</button><button data-v="week">7 days</button></span></h3><div id="usageTop"></div></section>
+  <p class="note">Tokens counted: new input, cache writes and output, from your chat files (cache reads are left out, they barely count toward limits). Limits come from Claude Code's own usage check and update every minute.</p>
+</dialog>
+
+<!-- daily sync -->
+<dialog class="dlg daily" id="dailyDlg">
+  <div class="daily-head">
+    <h2>Daily sync</h2>
+    <button class="icon-btn" id="dailyClose" aria-label="Close"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+  </div>
+  <div class="daily-opts">
+    <div class="seg" id="dWhich"><button data-v="yesterday">Last workday</button><button data-v="today">Today</button></div>
+    <div class="seg" id="dScope"><button data-v="all">Everything</button><button data-v="project">This project</button></div>
+    <div class="seg" id="dLang"><button data-v="en">English</button><button data-v="de">Deutsch</button></div>
+  </div>
+  <p class="note" id="dailyStats"></p>
+  <div class="daily-out msg assistant" id="dailyOut"></div>
+  <div class="dlg-actions">
+    <button class="btn ghost" id="dailyFolder" type="button">Past updates</button>
+    <span class="spacer"></span>
+    <button class="btn" id="dailyAgain" type="button">Write again</button>
+    <button class="btn accent" id="dailyCopy" type="button">Copy</button>
+  </div>
+</dialog>
+
+<!-- project -->
+<dialog class="dlg" id="projDlg">
+  <form method="dialog" id="projForm">
+    <h2 id="projHeading">New project</h2>
+    <div class="two">
+      <label>Name<input id="pName" placeholder="Move2Pay" required></label>
+      <label>Key<input id="pKey" placeholder="M2P" maxlength="5" required></label>
+    </div>
+    <label>Colour</label><div class="swatches" id="pColors"></div>
+    <label>Main folder</label>
+    <div class="row"><input id="pRoot" placeholder="Where the repositories live" readonly><button class="btn" type="button" id="pRootPick">Choose…</button></div>
+    <label>Repositories <span class="note">(sub-projects)</span></label>
+    <div class="repo-edit" id="pRepos"></div>
+    <div class="row">
+      <button class="btn" type="button" id="pScan">Find repositories in main folder</button>
+      <button class="btn" type="button" id="pAddRepo">Add a folder…</button>
+    </div>
+    <div class="dlg-actions">
+      <button class="btn ghost danger-text" type="button" id="pDelete">Delete project</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn accent" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- settings -->
+<dialog class="dlg wide" id="setDlg">
+  <div class="settings">
+    <div class="set-nav" id="setNav">
+      <b>Settings</b>
+      <button data-pane="features">Features</button>
+      <button data-pane="appearance" class="on">Appearance</button>
+      <button data-pane="accounts">Claude accounts</button>
+      <button data-pane="projects">Projects</button>
+      <button data-pane="chats">Chats</button>
+      <button data-pane="phone">Phone access</button>
+      <button data-pane="plane">Plane</button>
+      <button data-pane="voice">Voice</button>
+    </div>
+    <div class="set-body">
+      <section data-pane="features" hidden>
+        <h3>Features</h3>
+        <p class="lead">Claude Board sits on top of Claude Code. Turn on what helps you; everything else stays plain Claude.</p>
+        <div class="set-row"><div><b>Plain-language summaries</b><p>A ✦ Summary button in every chat. Press it to get Claude's last reply explained in easy words. It never runs by itself.</p></div>
+          <div class="seg" id="sSummary"><button data-v="tap">On</button><button data-v="off">Off</button></div></div>
+        <div class="set-row"><div><b>Move cards automatically</b><p>To In Progress when Claude starts, to Testing when it finishes.</p></div><label class="switch"><input type="checkbox" id="sAuto"><span></span></label></div>
+        <div class="set-row"><div><b>Daily sync reminder</b><p>In the morning the Daily sync button lights up until you've written your update.</p></div><label class="switch"><input type="checkbox" id="sDaily"><span></span></label></div>
+        <div class="set-row"><div><b>Claude's browser</b><p>Claude can open web pages you watch live on the board and your phone, and hand over for log-ins.</p></div><label class="switch"><input type="checkbox" id="sBrowser"><span></span></label></div>
+        <div class="set-row"><div><b>Usage warnings</b><p>Tell me when an account is near its limit and which account still has room.</p></div><label class="switch"><input type="checkbox" id="sUsageWarn"><span></span></label></div>
+        <div class="set-row"><div><b>Phone, simulators and accounts</b><p>Set up in their own pages.</p></div><div class="row"><button class="btn" type="button" data-goto="phone">Phone access</button><button class="btn" type="button" data-goto="accounts">Accounts</button></div></div>
+        <div class="set-row"><div><b>Menu bar icon</b><p>Shows how many chats need you, what's working and what finished, even with the window closed.</p></div><label class="switch"><input type="checkbox" id="sMenuBar"><span></span></label></div>
+        <div class="set-row"><div><b>Hide the Dock icon</b><p>Live only in the menu bar.</p></div><label class="switch"><input type="checkbox" id="sHideDock"><span></span></label></div>
+        <div class="set-row"><div><b>Notifications</b><p>When Claude finishes or needs you and Claude Board isn't in front.</p></div><label class="switch"><input type="checkbox" id="sNotify"><span></span></label></div>
+        <div class="set-row"><div><b>Welcome tour</b><p>See the introduction again or reset to the recommended setup.</p></div><button class="btn" type="button" id="sTour">Show welcome tour</button></div>
+      </section>
+      <section data-pane="appearance" hidden>
+        <h3>Appearance</h3>
+        <div class="set-row"><div><b>Theme</b><p>Follow macOS, or pick one.</p></div>
+          <div class="seg" id="sTheme"><button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+        <div class="set-row"><div><b>Accent colour</b><p>Buttons, highlights and the working signal.</p></div><div class="swatches" id="sAccent"></div></div>
+        <div class="set-row"><div><b>Density</b><p>How much fits on the board.</p></div>
+          <div class="seg" id="sDensity"><button data-v="comfortable">Comfortable</button><button data-v="compact">Compact</button></div></div>
+      </section>
+      <section data-pane="accounts" hidden>
+        <h3>Claude accounts</h3>
+        <p class="lead">Switch which Claude account answers. All accounts share the same chat history, so any chat can be continued from any account. Signing in opens your browser; you enter your password there, never here.</p>
+        <div id="acctList" class="acct-list"></div>
+        <div class="row"><input id="newAcctName" placeholder="Name, e.g. Personal or Work 2"><button class="btn" id="addAcct" type="button">Add account</button></div>
+        <pre class="log" id="acctLog" hidden></pre>
+      </section>
+      <section data-pane="projects" hidden>
+        <h3>Projects</h3>
+        <div id="projSettings" class="acct-list"></div>
+        <button class="btn" type="button" id="addProject2">New project</button>
+      </section>
+      <section data-pane="chats" hidden>
+        <h3>Chats</h3>
+        <div class="set-row"><div><b>Model</b><p>Auto uses Sonnet with low effort for short questions and small fixes, and Opus with high effort for big tasks. Each chat can override it.</p></div>
+          <select id="sModel"><option value="auto">Auto (picks per message)</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option><option value="default">Claude Code default</option></select></div>
+        <div class="set-row"><div><b>New chats may</b><p>The starting permission for each new chat.</p></div>
+          <select id="sMode"><option value="default">Ask before actions</option><option value="acceptEdits">Edit files freely</option><option value="plan">Plan first</option><option value="auto">Auto (Claude decides)</option><option value="bypassPermissions">Do everything</option></select></div>
+      </section>
+      <section data-pane="phone" hidden>
+        <h3>Phone access</h3>
+        <p class="lead">Use Claude Board from your phone: see the board, chat, approve requests and control simulators. Your phone must be on the same Wi-Fi as this Mac. Only a phone that scanned this code can connect.</p>
+        <div class="set-row"><div><b>Allow my phone to connect</b><p id="phoneState">Off</p></div><label class="switch"><input type="checkbox" id="sPhone"><span></span></label></div>
+        <div class="phone-pair" id="phonePair" hidden>
+          <img id="phoneQr" alt="QR code to open Claude Board on your phone">
+          <div><b>Scan with your phone's camera</b>
+            <p class="note">Then use Share → Add to Home Screen to keep it as an app.</p>
+            <p class="note">Or open: <code id="phoneUrl"></code></p>
+            <button class="btn ghost danger-text" type="button" id="phoneNewCode">Make a new code (disconnects phones)</button></div>
+        </div>
+      </section>
+      <section data-pane="plane" hidden>
+        <h3>Plane</h3>
+        <p class="lead">Turn Plane tickets into chats, and post Claude's result back as a comment. Create an API key in Plane under Profile settings → Personal access tokens and paste it here. It is stored encrypted in your macOS keychain and never shown again.</p>
+        <div class="set-row"><div><b>Plane address</b><p>For plane.so use https://api.plane.so</p></div><input id="plUrl" placeholder="https://plane.example.com" spellcheck="false"></div>
+        <div class="set-row"><div><b>Workspace</b><p>The part after the address in your Plane links.</p></div><input id="plSlug" placeholder="my-workspace" spellcheck="false"></div>
+        <div class="set-row"><div><b>API key</b><p id="plKeyNote">Not connected</p></div><input id="plKey" type="password" placeholder="plane_api_…" autocomplete="off" spellcheck="false"></div>
+        <div class="row end"><button class="btn ghost danger-text" type="button" id="plClear" hidden>Disconnect</button><button class="btn accent" type="button" id="plSave">Connect</button></div>
+        <p class="note" id="plState"></p>
+      </section>
+      <section data-pane="voice" hidden>
+        <h3>Voice</h3>
+        <p class="lead">Speech is turned into text on this Mac with whisper.cpp. No audio leaves your computer. It understands German and English.</p>
+        <p id="voiceState" class="note"></p>
+        <div class="set-row"><div><b>Read replies aloud</b><p>In talk mode, Claude's replies are spoken with your Mac's voice. Long replies are summed up first. Nothing leaves your Mac except that short summary request.</p></div>
+          <select id="sVoice"></select></div>
+        <div class="set-row"><div><b>Speaking speed</b></div><input type="range" id="sRate" min="0.7" max="1.6" step="0.05"></div>
+        <div class="row end"><button class="btn" type="button" id="sVoiceTest">Test voice</button></div>
+      </section>
+    </div>
+    <button class="icon-btn close-x" id="setClose" aria-label="Close settings"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+  </div>
+</dialog>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="cbLogo" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="cbBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#262c48"/><stop offset="1" stop-color="#0c0e16"/></linearGradient>
+    <radialGradient id="cbGlow" cx=".3" cy="0" r="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="cbWarm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa86a"/><stop offset="1" stop-color="#f0502b"/></linearGradient>
+    <linearGradient id="cbCool" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fa8ff"/><stop offset="1" stop-color="#6a58ff"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#cbBg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#cbGlow)"/>
+  <g fill="#fff" opacity=".07">
+    <rect x="92" y="112" width="96" height="288" rx="28"/><rect x="208" y="112" width="96" height="288" rx="28"/><rect x="324" y="112" width="96" height="288" rx="28"/>
+  </g>
+  <rect x="104" y="126" width="72" height="46" rx="15" fill="#fff" opacity=".34"/>
+  <rect x="104" y="182" width="72" height="46" rx="15" fill="#fff" opacity=".17"/>
+  <path d="M236 160H276A18 18 0 0 1 294 178V236A18 18 0 0 1 276 254H254L234 276V254H236A18 18 0 0 1 218 236V178A18 18 0 0 1 236 160Z" fill="url(#cbWarm)"/>
+  <g fill="#fff"><circle cx="238" cy="207" r="7"/><circle cx="256" cy="207" r="7" opacity=".8"/><circle cx="274" cy="207" r="7" opacity=".6"/></g>
+  <rect x="336" y="290" width="72" height="96" rx="18" fill="url(#cbCool)"/>
+  <path d="M355 338l13 13 23-26" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</symbol></svg>
+
+<div class="onb" id="onb" hidden role="dialog" aria-modal="true" aria-label="Welcome to Claude Board">
+  <div class="onb-bg"><i></i><i></i><i></i></div>
+  <div class="onb-top drag"><span class="onb-dots" id="onbDots"></span><button class="onb-skip" id="onbSkip" type="button">Skip · use recommended</button></div>
+
+  <section class="onb-step" data-step="0">
+    <svg class="hero-logo" viewBox="0 0 512 512" aria-hidden="true">
+      <defs>
+        <linearGradient id="hBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#262c48"/><stop offset="1" stop-color="#0c0e16"/></linearGradient>
+        <linearGradient id="hWarm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa86a"/><stop offset="1" stop-color="#f0502b"/></linearGradient>
+        <linearGradient id="hCool" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fa8ff"/><stop offset="1" stop-color="#6a58ff"/></linearGradient>
+      </defs>
+      <rect class="h-tile" width="512" height="512" rx="116" fill="url(#hBg)"/>
+      <g fill="#fff" opacity=".07" class="h-cols"><rect x="92" y="112" width="96" height="288" rx="28"/><rect x="208" y="112" width="96" height="288" rx="28"/><rect x="324" y="112" width="96" height="288" rx="28"/></g>
+      <rect class="h-q1" x="104" y="126" width="72" height="46" rx="15" fill="#fff" opacity=".34"/>
+      <rect class="h-q2" x="104" y="182" width="72" height="46" rx="15" fill="#fff" opacity=".17"/>
+      <g class="h-bubble"><path d="M236 160H276A18 18 0 0 1 294 178V236A18 18 0 0 1 276 254H254L234 276V254H236A18 18 0 0 1 218 236V178A18 18 0 0 1 236 160Z" fill="url(#hWarm)"/>
+        <g fill="#fff"><circle class="h-d" cx="238" cy="207" r="7"/><circle class="h-d" cx="256" cy="207" r="7"/><circle class="h-d" cx="274" cy="207" r="7"/></g></g>
+      <g class="h-done"><rect x="336" y="290" width="72" height="96" rx="18" fill="url(#hCool)"/><path class="h-check" d="M355 338l13 13 23-26" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>
+    </svg>
+    <h1 class="onb-h">Claude, <span class="grad">organised.</span></h1>
+    <p class="onb-p">Claude Board doesn't replace Claude. It's a calm home for the chats you already have: same Claude, same Claude Code, same sign-in. We just make working with it easier.</p>
+    <div class="pills"><span>✓ Your chats stay in Claude Code</span><span>✓ Nothing to migrate</span><span>✓ Works next to the terminal and the Claude app</span></div>
+    <div class="onb-actions"><button class="obtn primary" data-next type="button">Show me around</button></div>
+  </section>
+
+  <section class="onb-step" data-step="1" hidden>
+    <div class="sync-vis" aria-hidden="true">
+      <div class="sv-node"><span class="sv-ico">›_</span><b>Terminal</b><small>claude</small></div>
+      <div class="sv-wire"><i></i><i></i><i></i></div>
+      <div class="sv-node core"><svg viewBox="0 0 512 512"><use href="#cbLogo"/></svg><b>Claude Board</b><small>the board on top</small></div>
+      <div class="sv-wire rev"><i></i><i></i><i></i></div>
+      <div class="sv-node"><span class="sv-ico">✳︎</span><b>Claude app</b><small>Code tab</small></div>
+    </div>
+    <h2 class="onb-h2">A layer on top, not a new Claude</h2>
+    <p class="onb-p">Every card is a normal Claude Code chat. Reply here, in the terminal or in the Claude app: it shows up everywhere. Close Claude Board any time and nothing is lost.</p>
+    <div class="onb-actions"><button class="obtn" data-back type="button">Back</button><button class="obtn primary" data-next type="button">Pick my features</button></div>
+  </section>
+
+  <section class="onb-step" data-step="2" hidden>
+    <h2 class="onb-h2">What would you like to turn on?</h2>
+    <p class="onb-p sm">Start with our recommended setup, or choose yourself.</p>
+    <div class="feat-grid">
+      <label class="feat" data-f="summary"><div class="fv fv-sum"><i></i><i></i><i></i><i></i><i></i><b></b><b></b></div>
+        <div class="ft"><b>Long replies, in plain words</b><p>Claude's answers can get long and technical. Press ✦ Summary and we explain the last reply in easy language: what it did, the key points, what you need to do.</p></div>
+        <span class="switch"><input type="checkbox" id="ofSummary"><span></span></span></label>
+      <label class="feat" data-f="auto"><div class="fv fv-move"><span></span><span></span><span></span><em></em></div>
+        <div class="ft"><b>Cards move themselves</b><p>When Claude starts working the card jumps to In Progress, and to Testing when it's finished.</p></div>
+        <span class="switch"><input type="checkbox" id="ofAuto"><span></span></span></label>
+      <label class="feat" data-f="daily"><div class="fv fv-daily"><span class="sun"></span><i></i><i></i><i></i></div>
+        <div class="ft"><b>Daily sync in one tap</b><p>Your stand-up written for you from yesterday's chats, commits and merge requests. We remind you in the morning.</p></div>
+        <span class="switch"><input type="checkbox" id="ofDaily"><span></span></span></label>
+      <label class="feat" data-f="browser"><div class="fv fv-web"><span class="bar"></span><span class="cur"></span></div>
+        <div class="ft"><b>Watch Claude's browser</b><p>When Claude opens a web page you see it live and can take over, for example to log in.</p></div>
+        <span class="switch"><input type="checkbox" id="ofBrowser"><span></span></span></label>
+      <label class="feat" data-f="phone"><div class="fv fv-phone"><span class="ph"><i></i></span></div>
+        <div class="ft"><b>Your board on your phone</b><p>Chat, answer Claude, and use your simulators, emulators and Claude's browser from your phone on the same Wi-Fi.</p></div>
+        <span class="switch"><input type="checkbox" id="ofPhone"><span></span></span></label>
+      <label class="feat" data-f="usage"><div class="fv fv-acct"><span class="a1">A</span><span class="a2">B</span><span class="meter"><i></i></span></div>
+        <div class="ft"><b>Switch accounts, watch limits</b><p>Use more than one Claude account and switch in one click. We warn you before a limit and say which account still has room.</p></div>
+        <span class="switch"><input type="checkbox" id="ofUsage"><span></span></span></label>
+    </div>
+    <div class="onb-actions"><button class="obtn" data-back type="button">Back</button><button class="obtn ghost" id="onbRec" type="button">★ Use recommended</button><button class="obtn primary" data-next type="button">Continue</button></div>
+  </section>
+
+  <section class="onb-step" data-step="3" hidden>
+    <h2 class="onb-h2">Your Claude accounts</h2>
+    <p class="onb-p sm">Work and personal, or a second plan for busy days: add them once, then switch from the top-left corner. Your chats stay the same, whichever account answers.</p>
+    <div class="onb-accts" id="onbAccts"></div>
+    <div class="onb-actions"><button class="obtn" data-back type="button">Back</button><button class="obtn ghost" id="onbAddAcct" type="button">+ Add an account</button><button class="obtn primary" data-next type="button">Continue</button></div>
+  </section>
+
+  <section class="onb-step" data-step="4" hidden>
+    <div class="done-burst" aria-hidden="true"><svg viewBox="0 0 512 512"><use href="#cbLogo"/></svg><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h2 class="onb-h2">You're all set</h2>
+    <p class="onb-p" id="onbSummary"></p>
+    <div class="onb-phone" id="onbPhone" hidden><img id="onbQr" alt="QR code for your phone"><p class="onb-p sm">Scan this with your phone's camera, then Share → Add to Home Screen.</p></div>
+    <p class="onb-p sm">You can change any of this later in <b>Settings → Features</b>.</p>
+    <div class="onb-actions"><button class="obtn" data-back type="button">Back</button><button class="obtn primary" id="onbFinish" type="button">Open my board</button></div>
+  </section>
+</div>
+
+<dialog class="dlg limit-dlg" id="limitDlg">
+  <div class="limit-ico" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="none" stroke-width="5" class="lim-track"/><circle cx="24" cy="24" r="20" fill="none" stroke-width="5" class="lim-fill" pathLength="100"/></svg><b>!</b></div>
+  <h3 id="limitTitle">You've reached your limit</h3>
+  <p class="note" id="limitSub"></p>
+  <div class="limit-accts" id="limitAccts"></div>
+  <div class="row end"><button class="btn ghost" type="button" id="limitAdd">Add another account</button><button class="btn" type="button" id="limitWait">I'll wait</button></div>
+</dialog>
+
+<dialog class="dlg wide chg-dlg" id="chgDlg">
+  <div class="dlg-head"><b>What Claude changed in this chat</b><span class="note" id="chgSum"></span><span class="spacer"></span><button class="btn" type="button" id="chgKeepAll">Keep all</button><button class="icon-btn" type="button" id="chgClose" aria-label="Close"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
+  <div class="chg-body"><div class="chg-files" id="chgFiles"></div><div class="chg-diff" id="chgDiff"></div></div>
+  <p class="note chg-foot">Keep stages the file for your next commit. Undo puts it back to the last commit; new files go to the Trash, so nothing is lost for good.</p>
+</dialog>
+
+<dialog class="dlg wide" id="planeDlg">
+  <div class="dlg-head"><b>Start chats from Plane tickets</b><span class="spacer"></span><button class="icon-btn" type="button" id="plDlgClose" aria-label="Close"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
+  <div class="row"><select id="plProject"></select><div class="seg sm" id="plWho"><button data-v="mine" class="on">Assigned to me</button><button data-v="all">All open</button></div><input id="plFilter" placeholder="Filter" spellcheck="false"></div>
+  <div class="pl-list" id="plList"></div>
+  <div class="row end"><span class="note" id="plPicked"></span><button class="btn" type="button" id="plImport">Add to board</button><button class="btn accent" type="button" id="plImportStart">Add and start</button></div>
+</dialog>
+
+<dialog class="dlg" id="planePostDlg">
+  <h3>Post to Plane</h3>
+  <p class="note" id="ppTarget"></p>
+  <textarea id="ppText" rows="10"></textarea>
+  <div class="row end"><button class="btn" type="button" id="ppCancel">Cancel</button><button class="btn accent" type="button" id="ppSend">Post comment</button></div>
+</dialog>
+
+<dialog class="dlg" id="schedDlg">
+  <h3>Repeat this chat</h3>
+  <p class="note">Claude Board sends the message on a schedule while it's running (also from the menu bar). If your Mac was off for a long time, missed runs are skipped.</p>
+  <div class="set-row"><div><b>When</b></div><div class="row"><select id="scEvery"><option value="">Never</option><option value="hour">Every hour</option><option value="day">Every day</option><option value="weekday">Weekdays</option><option value="week">Every week</option></select>
+    <select id="scDay"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select><input type="time" id="scTime" value="09:00"></div></div>
+  <div class="set-row"><div><b>Each time</b></div><div class="seg" id="scFresh"><button data-v="0" class="on">Continue this chat</button><button data-v="1">Start a new chat</button></div></div>
+  <label class="note">Message to send</label>
+  <textarea id="scText" rows="4" placeholder="e.g. Check the open support tickets and summarise what's new."></textarea>
+  <p class="note" id="scNext"></p>
+  <div class="row end"><button class="btn" type="button" id="scCancel">Cancel</button><button class="btn accent" type="button" id="scSave">Save</button></div>
+</dialog>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

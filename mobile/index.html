@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Claude Board">
+<meta name="theme-color" content="#111214">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Claude Board</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- not paired -->
+<section class="screen-full" id="pair" hidden>
+  <div class="pair">
+    <img class="logo" src="icon.svg" alt="">
+    <h1>Claude Board</h1>
+    <p>Open Claude Board on your Mac, go to <b>Settings → Phone access</b>, and scan the QR code with this phone's camera.</p>
+    <p class="err" id="pairErr"></p>
+  </div>
+</section>
+
+<!-- main shell -->
+<div class="shell" id="shell" hidden>
+  <header class="top">
+    <select id="project" aria-label="Project"></select>
+    <span class="conn" id="conn" title="Connection to your Mac"></span>
+    <button class="ibtn" id="widgetBtn" aria-label="Add iPhone widgets" title="Add iPhone widgets" hidden><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="12" height="5" rx="1.2"/></svg></button>
+    <button class="ibtn" id="dailyBtn" aria-label="Daily sync"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></button>
+    <button class="ibtn" id="newBtn" aria-label="New chat"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+  </header>
+
+  <main class="views">
+    <!-- board -->
+    <section class="view" data-view="board">
+      <div class="needs" id="needs"></div>
+      <div class="usage-line" id="usageLine" hidden></div>
+      <div class="pills" id="pills"></div>
+      <div class="cards" id="cards"></div>
+    </section>
+    <!-- chats -->
+    <section class="view" data-view="chats" hidden>
+      <div class="searchbar"><input id="q" placeholder="Search chats" type="search"></div>
+      <div class="sessions" id="sessions"></div>
+    </section>
+    <!-- devices -->
+    <section class="view" data-view="devices" hidden>
+      <div class="devpick" id="devpick"></div>
+      <div class="devwrap" id="devwrap"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="board" class="on"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="3.5" height="11" rx="1"/><rect x="6.25" y="2.5" width="3.5" height="7" rx="1"/><rect x="10.5" y="2.5" width="3.5" height="9" rx="1"/></svg>Board<i class="dot" id="needsDot" hidden></i></button>
+    <button data-tab="chats"><svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>Chats</button>
+    <button data-tab="devices"><svg viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7 12.5h2"/></svg>Devices</button>
+  </nav>
+</div>
+
+<!-- chat -->
+<section class="chat screen-full" id="chat" hidden>
+  <header class="chat-top">
+    <button class="ibtn" id="back" aria-label="Back"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>
+    <div class="chat-h"><small id="cKey"></small><b id="cTitle"></b></div>
+    <button class="ibtn" id="cTalk" aria-label="Read replies aloud" title="Read replies aloud"><svg viewBox="0 0 16 16"><path d="M2.5 6v4h2.5l3.5 3V3L5 6z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg></button>
+    <button class="ibtn sumbtn" id="cSum" aria-label="Summary in plain words" hidden>✦</button>
+    <select id="cCol" aria-label="Status"></select>
+  </header>
+  <div class="sumbox" id="sumBox" hidden><div class="sum-h"><b>✦ Last reply in plain words</b><small id="sumMeta"></small><button type="button" class="link" id="sumRefresh">Refresh</button></div><div class="sum-body" id="sumBody"></div></div>
+  <div class="msgs" id="msgs"></div>
+  <form class="composer" id="composer">
+    <div class="atts" id="atts"></div>
+    <div class="crow">
+      <label class="ibtn" aria-label="Attach photo"><svg viewBox="0 0 16 16"><path d="M12.5 7.5 8 12a3 3 0 0 1-4.2-4.2l4.6-4.6a2 2 0 0 1 2.8 2.8L6.6 10.6a1 1 0 0 1-1.4-1.4L9.5 5"/></svg><input type="file" id="photo" accept="image/*" multiple hidden></label>
+      <textarea id="input" rows="1" placeholder="Message Claude"></textarea>
+      <button class="ibtn stop" type="button" id="stop" hidden aria-label="Stop"><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg></button>
+      <button class="send" type="submit" id="send" aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 13V3.5M4 7l4-4 4 4"/></svg></button>
+    </div>
+  </form>
+</section>
+
+<!-- new chat sheet -->
+<section class="sheet screen-full" id="newSheet" hidden>
+  <form class="sheet-card" id="newForm">
+    <div class="sheet-head"><button type="button" class="link" id="newCancel">Cancel</button><b>New chat</b><button class="link strong" type="submit">Start</button></div>
+    <input id="nTitle" placeholder="Title (optional)">
+    <textarea id="nPrompt" rows="6" placeholder="What should Claude do?" required></textarea>
+    <label>Repository<select id="nRepo"></select></label>
+  </form>
+</section>
+
+<!-- daily sync -->
+<section class="chat screen-full" id="daily" hidden>
+  <header class="chat-top">
+    <button class="ibtn" id="dailyBack" aria-label="Back"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>
+    <div class="chat-h"><small id="dailyStats">Daily sync</small><b>Daily sync</b></div>
+  </header>
+  <div class="pills" id="dailyOpts"></div>
+  <div class="msgs"><div class="msg assistant" id="dailyOut"></div></div>
+  <div class="composer"><div class="crow"><button class="btn" id="dailyAgain" style="flex:1">Write again</button><button class="btn accent" id="dailyCopy" style="flex:1">Copy</button></div></div>
+</section>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

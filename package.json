@@ -1,0 +1,62 @@
+{
+  "name": "claude-board",
+  "version": "1.0.0",
+  "description": "A sprint board for your Claude Code chats",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac dir"
+  },
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.341",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Claude Board",
+  "private": true,
+  "build": {
+    "appId": "local.claude-board",
+    "productName": "Claude Board",
+    "files": [
+      "main.mjs",
+      "usage.mjs",
+      "summary.mjs",
+      "pick.mjs",
+      "changes.mjs",
+      "schedule.mjs",
+      "plane.mjs",
+      "tray/**",
+      "sync.mjs",
+      "browser-mcp.cjs",
+      "browser.mjs",
+      "daily.mjs",
+      "insight.mjs",
+      "devices.mjs",
+      "remote.mjs",
+      "preload.cjs",
+      "renderer/**",
+      "mobile/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/@anthropic-ai/claude-agent-sdk/**",
+      "node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/**",
+      "browser-mcp.cjs"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dir"
+      ],
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Claude Board uses the microphone so you can speak your messages to Claude."
+      }
+    }
+  }
+}

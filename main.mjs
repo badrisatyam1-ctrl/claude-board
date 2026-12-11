@@ -1,0 +1,727 @@
+// Claude Board — main process.
+// Runs Claude Code chats through the Claude Agent SDK with the user's own `claude` CLI and logins.
+import { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, Tray, Menu, nativeImage, Notification, safeStorage } from 'electron';
+import { query, listSessions, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk';
+import { pickModel, MODEL_NAMES } from './pick.mjs';
+import { changes as listChanges, touchedFiles, keep as keepFile, undo as undoFile } from './changes.mjs';
+import { nextRun, describe as describeSchedule } from './schedule.mjs';
+import { planeClient, htmlToText } from './plane.mjs';
+import { lastReply, replyPrompt, cached as cachedSummary, store as storeSummary } from './summary.mjs';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { execFileSync, execFile, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import QRCode from 'qrcode';
+import { listDevices, frame as deviceFrame, input as deviceInput, openSimulatorApp } from './devices.mjs';
+import { createRemote, lanAddresses } from './remote.mjs';
+import { question as cardQuestion, gitStatus } from './insight.mjs';
+import { windowFor, gather as gatherDay, prompt as dailyPrompt } from './daily.mjs';
+import { startSync, setWatched, busyCards } from './sync.mjs';
+import { planLimits, tokenUsage } from './usage.mjs';
+import { setBrowserHooks, startBridge, bridgeEnv, listBrowsers, browserFrame, browserInput, closeBrowser } from './browser.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const HOME = os.homedir();
+const CLAUDE_HOME = path.join(HOME, '.claude');
+let win = null;
+
+// ---------- environment ----------
+let CLAUDE = null;
+function loadShellEnv() {
+  try {
+    const out = execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', 'echo "__PATH__=$PATH"; echo "__CLAUDE__=$(which -a claude | tr "\\n" ":")"; echo __ENV__; env -0'],
+      { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = out.match(/__PATH__=(.*)/); if (p && p[1]) process.env.PATH = p[1].trim();
+    // take the rest of your shell setup too (e.g. GITLAB_TOKEN for glab), without overriding what is already set
+    for (const kv of (out.split('__ENV__\n')[1] || '').split('\0')) { const i = kv.indexOf('='); if (i > 0 && !(kv.slice(0, i) in process.env)) process.env[kv.slice(0, i)] = kv.slice(i + 1); }
+    const c = out.match(/__CLAUDE__=(.*)/); if (c) SHELL_CLAUDES = c[1].split(':').map((x) => x.trim()).filter(Boolean);
+  } catch { /* fall back to the SDK's bundled Claude Code */ }
+  pickClaude();
+}
+// You may have several copies of Claude Code (npm, native installer, the one inside this app).
+// Use the newest: an old copy fails with "version X or newer is required" on newer models.
+let SHELL_CLAUDES = [], CLAUDE_VERSION = null;
+const verNum = (v) => (v || '0').split('.').map(Number).reduce((a, n) => a * 10000 + (n || 0), 0);
+function bundledClaude() {
+  try {
+    const dir = path.dirname(createRequire(import.meta.url).resolve('@anthropic-ai/claude-agent-sdk-darwin-arm64/package.json'));
+    return path.join(dir, 'claude').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+  } catch { return null; }
+}
+function pickClaude() {
+  const seen = new Set(), found = [];
+  const cands = [...SHELL_CLAUDES, path.join(HOME, '.local/bin/claude'), path.join(HOME, '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', bundledClaude()];
+  for (const c of cands) {
+    if (!c || !fs.existsSync(c)) continue;
+    let real; try { real = fs.realpathSync(c); } catch { continue; }
+    if (seen.has(real)) continue; seen.add(real);
+    try {
+      const v = execFileSync(c, ['--version'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] }).match(/\d+\.\d+\.\d+/)?.[0];
+      if (v) found.push({ path: c, version: v });
+    } catch {}
+  }
+  found.sort((a, b) => verNum(b.version) - verNum(a.version));
+  if (found[0]) { CLAUDE = found[0].path; CLAUDE_VERSION = found[0].version; }
+  return found;
+}
+// Never hand a host app's Claude session settings to the chats we start.
+function cleanEnv() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^(CLAUDE|CLAUDECODE)/.test(k) || ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'].includes(k)) delete env[k];
+  return env;
+}
+function accountEnv(acc) {
+  const env = cleanEnv();
+  if (acc?.dir) env.CLAUDE_CONFIG_DIR = acc.dir;
+  return env;
+}
+
+// ---------- storage ----------
+const STORE = () => path.join(app.getPath('userData'), 'board.json');
+const DEFAULT_COLUMNS = () => [
+  { id: 'todo', name: 'Todo' }, { id: 'doing', name: 'In Progress' },
+  { id: 'testing', name: 'Testing' }, { id: 'done', name: 'Done' },
+];
+let board = null;
+function newProject(name, key, color, root = '', repos = []) {
+  return { id: 'p_' + crypto.randomUUID().slice(0, 8), name, key, color, root, repos, columns: DEFAULT_COLUMNS(), seq: 0 };
+}
+function loadBoard() {
+  let b = null;
+  try { b = JSON.parse(fs.readFileSync(STORE(), 'utf8')); } catch { b = {}; }
+  if (b.version !== 2) {
+    // v1 -> v2: one board becomes the first project
+    const benmo = path.join(HOME, 'BENMO');
+    const repos = scanRepos(benmo);
+    const p = repos.length ? newProject('Move2Pay', 'M2P', '#e8461c', benmo, repos) : newProject('General', 'GEN', '#e8461c');
+    if (b.columns?.length) p.columns = b.columns;
+    const cards = (b.cards || []).filter((c) => !c.preview).map((c) => ({ ...c, projectId: p.id, key: `${p.key}-${++p.seq}`, priority: c.priority || 'none' }));
+    b = {
+      version: 2, projects: [p], activeProject: p.id, cards,
+      accounts: [{ id: 'main', name: 'Main account', dir: null }], activeAccount: 'main',
+      settings: { mode: b.settings?.mode || 'default', autoMove: b.settings?.autoMove ?? true, theme: 'system', accent: '#e8461c', density: 'comfortable', chatsTray: true },
+    };
+  }
+  b.settings = { mode: 'default', autoMove: true, theme: 'system', accent: '#e8461c', density: 'comfortable', chatsTray: true, ...(b.settings || {}) };
+  b.accounts ||= [{ id: 'main', name: 'Main account', dir: null }];
+  b.activeAccount ||= 'main';
+  board = b;
+  saveBoard(false);
+}
+const extraWatch = new Map(); // chats open on a screen that are not on the board yet: screen ('desktop' | 'phone') -> { cardId, sessionId }
+const runEnded = new Map();
+function refreshWatch() {
+  const onBoard = new Set(board.cards.map((c) => c.sessionId).filter(Boolean));
+  setWatched([...board.cards.map((c) => ({ sessionId: c.sessionId, cardId: c.id })), ...[...extraWatch.values()].filter((x) => !onBoard.has(x.sessionId))]);
+}
+function saveBoard(notify = true) {
+  try { refreshWatch(); } catch {}
+  fs.mkdirSync(path.dirname(STORE()), { recursive: true });
+  const tmp = STORE() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(board, null, 2));
+  fs.renameSync(tmp, STORE());
+  if (notify) send('board:changed', board);
+}
+const toWindow = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+const send = (ch, data) => { toWindow(ch, data); remote?.broadcast(ch, data); };
+// every function the window can call; the phone may call the ones remote.mjs allows
+const handlers = {};
+function handle(name, fn) { handlers[name] = fn; ipcMain.handle(name, (_e, arg) => fn(arg, { remote: false })); }
+let remote = null;
+const cardById = (id) => board.cards.find((c) => c.id === id);
+const projectOf = (card) => board.projects.find((p) => p.id === card.projectId) || board.projects[0];
+// Main-side card changes go out as patches so they never overwrite what the window is editing.
+function patchCard(id, patch) {
+  const c = cardById(id); if (!c) return;
+  Object.assign(c, patch); saveBoard(false); send('card:patch', { id, patch });
+}
+
+function scanRepos(root) {
+  try {
+    return fs.readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.') && fs.existsSync(path.join(root, d.name, '.git')) && fs.statSync(path.join(root, d.name, '.git')).isDirectory())
+      .map((d) => ({ name: d.name, path: path.join(root, d.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch { return []; }
+}
+
+// ---------- accounts: each extra account is its own Claude config folder that links the shared history ----------
+const SHARED = ['projects', 'file-history', 'todos', 'settings.json', 'CLAUDE.md', 'agents', 'commands', 'skills', 'plugins', 'output-styles'];
+function accountDir(id) { return path.join(app.getPath('userData'), 'accounts', id); }
+function linkShared(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(CLAUDE_HOME, 'projects'), { recursive: true });
+  for (const name of SHARED) {
+    const src = path.join(CLAUDE_HOME, name), dst = path.join(dir, name);
+    if (!fs.existsSync(src)) continue;
+    let present = true; try { fs.lstatSync(dst); } catch { present = false; }
+    if (!present) fs.symlinkSync(src, dst);
+  }
+  // carry over the user's MCP servers so tools work the same on every account
+  const cfg = path.join(dir, '.claude.json');
+  if (!fs.existsSync(cfg)) {
+    try { const main = JSON.parse(fs.readFileSync(path.join(HOME, '.claude.json'), 'utf8')); fs.writeFileSync(cfg, JSON.stringify({ mcpServers: main.mcpServers || {} }, null, 2), { mode: 0o600 }); } catch {}
+  }
+}
+function authStatus(acc) {
+  return new Promise((resolve) => {
+    if (!CLAUDE) return resolve({ loggedIn: false, error: 'Claude Code (claude) was not found.' });
+    execFile(CLAUDE, ['auth', 'status'], { env: accountEnv(acc), timeout: 20000, cwd: HOME }, (err, stdout) => {
+      try { const j = JSON.parse(stdout); resolve({ loggedIn: !!j.loggedIn, email: j.email || '', org: j.orgName || '', method: j.authMethod }); }
+      catch { resolve({ loggedIn: false, error: (err && err.message) || 'Unknown' }); }
+    });
+  });
+}
+const logins = new Map();
+function startLogin(acc, kind) {
+  if (logins.has(acc.id)) return;
+  if (acc.dir) linkShared(acc.dir);
+  const args = ['auth', 'login']; if (kind === 'console') args.push('--console');
+  const p = spawn(CLAUDE, args, { env: accountEnv(acc), cwd: HOME });
+  logins.set(acc.id, p);
+  const out = (d) => {
+    const t = String(d);
+    send('account:log', { id: acc.id, text: t });
+    const url = t.match(/https:\/\/\S+/); if (url) shell.openExternal(url[0]);
+  };
+  p.stdout.on('data', out); p.stderr.on('data', out);
+  p.on('close', async (code) => { logins.delete(acc.id); send('account:log', { id: acc.id, done: true, code, status: await authStatus(acc) }); });
+}
+
+// ---------- running chats ----------
+const runs = new Map();      // cardId -> { q, state, finishedTurn, closed }
+const pending = new Map();   // permission id -> { resolve, input, cardId }
+function runState(cardId, state) { send('run:state', { cardId, state: state || 'idle' }); trayRefresh(); }
+function askPermission(cardId, toolName, input, signal) {
+  return new Promise((resolve) => {
+    const id = crypto.randomUUID();
+    pending.set(id, { resolve, input, cardId, toolName });
+    const r = runs.get(cardId); if (r) r.state = 'waiting';
+    runState(cardId, 'waiting');
+    send('perm:request', { id, cardId, toolName, input });
+    notifyCard(cardId, toolName.endsWith('browser_ask_user') ? 'Claude needs you in its browser.' : 'Claude is waiting for your approval.');
+    signal?.addEventListener('abort', () => { if (pending.delete(id)) { resolve({ behavior: 'deny', message: 'Cancelled' }); send('perm:cancel', { id }); } });
+  });
+}
+const BROWSER_TOOLS = 'mcp__claude-board-browser__';
+const BROWSER_MCP = path.join(__dirname, 'browser-mcp.cjs').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+const AUTH_ERR = /Failed to authenticate|OAuth session expired|Invalid API key|Please run \/login|not logged in/i;
+const LIMIT_ERR = /usage limit reached|(hit|reached) your [\w -]{0,20}limit|limit will reset|out of (extra )?usage|rate_limit_error|exceeded your (current )?quota/i;
+const VERSION_ERR = /does not support this model; version ([\d.]+) or newer is required/i;
+
+async function startRun(cardId, text, images = [], mode, retried = false) {
+  let card = cardById(cardId);
+  if (!card) throw new Error('Card not found');
+  const prev = runs.get(cardId);
+  if (prev && !prev.finishedTurn) throw new Error('Claude is still working on this chat. Stop it first or wait.');
+  if (prev) await Promise.race([prev.closed, new Promise((r) => setTimeout(r, 8000))]);
+  if (runs.has(cardId)) { try { runs.get(cardId).q.close?.(); } catch {} runs.delete(cardId); }
+
+  const acc = board.accounts.find((a) => a.id === board.activeAccount) || board.accounts[0];
+  const permissionMode = mode || card.mode || board.settings.mode || 'default';
+  const options = {
+    cwd: card.cwd && fs.existsSync(card.cwd) ? card.cwd : (projectOf(card).root && fs.existsSync(projectOf(card).root) ? projectOf(card).root : HOME),
+    permissionMode, includePartialMessages: true, env: accountEnv(acc),
+    // Claude's own browser: its page tools need no approval (you watch it live); handing it to you does
+    canUseTool: (toolName, input, { signal }) => toolName.startsWith(BROWSER_TOOLS) && !toolName.endsWith('browser_ask_user')
+      ? Promise.resolve({ behavior: 'allow', updatedInput: input }) : askPermission(cardId, toolName, input, signal),
+    // Claude's browser can be switched off in Settings → Features
+    mcpServers: board.settings.browser === false ? {} : { 'claude-board-browser': { type: 'stdio', command: process.execPath, args: [BROWSER_MCP], env: { ELECTRON_RUN_AS_NODE: '1', ...bridgeEnv(cardId) } } },
+  };
+  // which model: per chat, else Settings; "auto" guesses from the message (short question → Sonnet/low, big task → Opus/high)
+  const pref = card.model || board.settings.model || 'auto';
+  let pick = null;
+  if (pref === 'auto') { pick = pickModel(text, { images: images.length, last: card.lastPick }); options.model = pick.model; options.effort = pick.effort; }
+  else if (pref !== 'default') options.model = pref;
+  if (permissionMode === 'bypassPermissions') options.allowDangerouslySkipPermissions = true;
+  if (CLAUDE) options.pathToClaudeCodeExecutable = CLAUDE;
+  if (card.sessionId) options.resume = card.sessionId;
+
+  let prompt = text;
+  if (images.length) {
+    const content = [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), { type: 'text', text: text || 'See the attached image.' }];
+    prompt = (async function* () { yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }; })();
+  }
+  const q = query({ prompt, options });
+  let markClosed; const run = { q, state: 'running', finishedTurn: false, closed: new Promise((r) => (markClosed = r)) };
+  runs.set(cardId, run);
+  const patch = { lastActivity: Date.now(), accountId: acc.id, ...(pick ? { lastPick: { model: pick.model, effort: pick.effort } } : {}) };
+  if (pick) send('chat:event', { cardId, m: { type: 'app_pick', model: MODEL_NAMES[pick.model] || pick.model, effort: pick.effort, why: pick.why } });
+  if (board.settings.autoMove && card.col !== 'doing' && card.col !== 'done' && projectOf(card).columns.some((c) => c.id === 'doing')) patch.col = 'doing';
+  patchCard(cardId, patch);
+  runState(cardId, 'running');
+
+  (async () => {
+    try {
+      for await (const m of q) {
+        card = cardById(cardId); if (!card) break;
+        if (m.type === 'system' && m.subtype === 'init' && m.session_id && card.sessionId !== m.session_id) patchCard(cardId, { sessionId: m.session_id });
+        const vm = (m.type === 'assistant' || m.type === 'result') && JSON.stringify(m.type === 'result' ? m.result || '' : m.message?.content || '').match(VERSION_ERR);
+        if (vm) { run.versionError = vm[1]; if (m.type === 'result') break; continue; } // handled below: switch to a newer Claude Code
+        if (m.type === 'assistant' && AUTH_ERR.test(JSON.stringify(m.message?.content || ''))) {
+          send('chat:event', { cardId, m: { type: 'app_error', message: `The account "${acc.name}" is not signed in to Claude Code. Open Settings → Accounts and press Sign in, then send again.` } });
+          continue;
+        }
+        if (m.type === 'rate_limit_event') {
+          const i = m.rate_limit_info || {};
+          if (i.status === 'rejected' && !i.isUsingOverage && i.overageStatus !== 'allowed' && i.overageStatus !== 'allowed_warning') run.limit = i;
+          continue;
+        }
+        if (((m.type === 'assistant' && (m.message?.model === '<synthetic>' || m.error)) || (m.type === 'result' && m.is_error)) && LIMIT_ERR.test(m.type === 'result' ? String(m.result || '') : JSON.stringify(m.message?.content || ''))) run.limit ||= { status: 'rejected', note: (m.type === 'result' ? String(m.result || '') : JSON.stringify(m.message?.content || '')).slice(0, 300) };
+        send('chat:event', { cardId, m });
+        if (m.type === 'result' && run.limit) {
+          send('limit:hit', { cardId, accountId: acc.id, accountName: acc.name, resetsAt: run.limit.resetsAt || null, kind: run.limit.rateLimitType || (/5-hour/i.test(run.limit.note || '') ? 'five_hour' : /week/i.test(run.limit.note || '') ? 'seven_day' : null), note: run.limit.note || null });
+        }
+        if (m.type === 'result') {
+          run.finishedTurn = true;
+          recentDone.set(cardId, Date.now());
+          notifyCard(cardId, run.limit ? 'Stopped: this account is out of usage.' : m.is_error ? 'Claude stopped with an error.' : 'Claude finished. Open it to see the reply.');
+          const p = { lastActivity: Date.now() };
+          if (board.settings.autoMove && card.col === 'doing' && projectOf(card).columns.some((c) => c.id === 'testing')) p.col = 'testing';
+          patchCard(cardId, p);
+          runState(cardId, null);
+        }
+      }
+    } catch (err) {
+      const vm = String(err?.message || err).match(VERSION_ERR);
+      if (vm) run.versionError = vm[1];
+      else send('chat:event', { cardId, m: { type: 'app_error', message: String(err?.message || err) } });
+    } finally {
+      runEnded.set(cardId, Date.now());
+      if (run.versionError) {
+        try { q.close?.(); } catch {}
+        const old = CLAUDE_VERSION; pickClaude();
+        if (!retried && verNum(CLAUDE_VERSION) >= verNum(run.versionError)) {
+          send('chat:event', { cardId, m: { type: 'app_note', message: `Claude Code ${old} was too old for this chat. Switched to ${CLAUDE_VERSION} and sent your message again.` } });
+          runs.delete(cardId); markClosed();
+          startRun(cardId, text, images, mode, true).catch((e) => send('chat:event', { cardId, m: { type: 'app_error', message: String(e?.message || e) } }));
+          return;
+        }
+        send('chat:event', { cardId, m: { type: 'app_error', action: 'updateClaude', message: `This chat needs Claude Code ${run.versionError} or newer. The newest on your Mac is ${CLAUDE_VERSION}. Press Update Claude Code, then send again.` } });
+      }
+      if (runs.get(cardId) === run) {
+        runs.delete(cardId);
+        for (const [id, p] of pending) if (p.cardId === cardId) { pending.delete(id); send('perm:cancel', { id }); }
+        runState(cardId, null);
+      }
+      markClosed();
+    }
+  })();
+}
+
+// ---------- voice: local speech-to-text with whisper.cpp ----------
+const VOICE_MODEL = () => path.join(app.getPath('userData'), 'whisper', 'ggml-base.bin');
+function whisperBin() {
+  for (const p of ['/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']) if (fs.existsSync(p)) return p;
+  return null;
+}
+
+// ---------- IPC ----------
+function ipc() {
+  handle('board:get', () => board);
+  handle('board:save', (next, ctx) => {
+    // account folders and phone-access settings are owned here, never by a window or a phone
+    board = { ...next, accounts: board.accounts.map((a) => ({ ...a, name: next.accounts?.find((x) => x.id === a.id)?.name || a.name })),
+      settings: { ...next.settings, remote: board.settings.remote, plane: board.settings.plane } };
+    saveBoard(false); applyShell();
+    if (ctx?.remote) toWindow('board:replace', board); else remote?.broadcast('board:replace', board);
+    return true;
+  });
+  handle('cards:insight', (ids) => Object.fromEntries((ids || []).map((id) => { try { return [id, cardQuestion(path.join(CLAUDE_HOME, 'projects'), id)]; } catch { return [id, null]; } })));
+  handle('git:status', async (list) => Object.fromEntries(await Promise.all((list || []).map(async (x) => [x.cwd + '|' + (x.branch || ''), await gitStatus(x, x.fresh ? 0 : 90000).catch(() => null)]))));
+  // daily sync: gather the day, let Claude write the stand-up, stream it to whoever asked
+  handle('daily:run', async ({ which = 'yesterday', scope = 'all', lang = 'en', reqId } = {}) => {
+    const w = windowFor(which);
+    const sessions = await listSessions({ limit: 2000 });
+    const data = await gatherDay({ projectsDir: path.join(CLAUDE_HOME, 'projects'), sessions, board, from: w.from, to: w.to, scope });
+    const stats = { chats: data.chats.length, commits: data.commits.length, mrs: data.mrs.length };
+    send('daily:chunk', { reqId, stats, label: w.label });
+    if (!stats.chats && !stats.commits && !stats.mrs) return { text: '', label: w.label, stats, empty: true };
+    const acc = board.accounts.find((a) => a.id === board.activeAccount) || board.accounts[0];
+    const q = query({ prompt: dailyPrompt(data, { label: w.label, lang, which }), options: {
+      cwd: HOME, env: accountEnv(acc), tools: [], maxTurns: 1, persistSession: false, settingSources: [], strictMcpConfig: true, mcpServers: {},
+      includePartialMessages: true, ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}) } });
+    let text = '';
+    for await (const m of q) {
+      if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta') { text += m.event.delta.text; send('daily:chunk', { reqId, text }); }
+      if (m.type === 'assistant') { const t = (m.message?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); if (t) text = t; }
+      if (m.type === 'result' && (m.is_error || m.subtype !== 'success') && !text) throw new Error(m.result || 'Claude could not write the summary.');
+    }
+    if (AUTH_ERR.test(text)) throw new Error(`The account "${acc.name}" is not signed in to Claude Code.`);
+    const dir = path.join(app.getPath('userData'), 'daily'); fs.mkdirSync(dir, { recursive: true });
+    const day = new Date(w.from); const name = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}${which === 'today' ? '-today' : ''}.md`;
+    fs.writeFileSync(path.join(dir, name), `# Daily sync · ${w.label}\n\n${text}\n`);
+    return { text, label: w.label, stats, file: path.join(dir, name) };
+  });
+  // plain-language summary of one chat (cached until the chat grows)
+  const summaryJobs = new Map();
+  handle('chat:summary', async ({ sessionId, title, lang = 'en', fresh = false, peek = false, reqId } = {}) => {
+    if (!sessionId) throw new Error('This chat has not started yet.');
+    const dir = path.join(app.getPath('userData'), 'summaries', 'last-reply');
+    const msgs = await getSessionMessages(sessionId);
+    const hit = cachedSummary(dir, sessionId, msgs.length);
+    if (peek) return { ...(hit && !hit.stale ? hit : {}), messages: msgs.length };
+    if (hit && !hit.stale && !fresh) return { ...hit, cached: true };
+    if (summaryJobs.has(sessionId)) return summaryJobs.get(sessionId);
+    const job = (async () => {
+      const { ask, reply, count, earlier } = lastReply(msgs);
+      if (!reply.trim()) throw new Error('Claude has not written a reply yet.');
+      const acc = board.accounts.find((a) => a.id === board.activeAccount) || board.accounts[0];
+      const run = async (model, acc) => {
+        const q = query({ prompt: replyPrompt(ask, reply, lang), options: {
+          cwd: HOME, env: accountEnv(acc), tools: [], maxTurns: 1, persistSession: false, settingSources: [], strictMcpConfig: true, mcpServers: {},
+          includePartialMessages: true, ...(model ? { model } : {}), ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}) } });
+        let text = '', err = '';
+        for await (const m of q) {
+          if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta') { text += m.event.delta.text; send('summary:chunk', { reqId, sessionId, text }); }
+          if (m.type === 'assistant') { const t = (m.message?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); if (t) text = t; }
+          if (m.type === 'result' && (m.is_error || m.subtype !== 'success')) err = m.result || 'error';
+        }
+        if (!text || AUTH_ERR.test(text) || /^API Error/.test(text)) throw new Error(text || err || 'Claude could not write the summary.');
+        return text;
+      };
+      // fast and light on your usage; if this account is out of limit, borrow another signed-in one for this small job
+      const tryAcc = async (a) => { try { return await run('haiku', a); } catch (e) { if (AUTH_ERR.test(e.message) || LIMIT_ERR.test(e.message)) throw e; return run(null, a); } };
+      let text, firstErr;
+      for (const a of [acc, ...board.accounts.filter((x) => x.id !== acc.id)]) {
+        try { text = await tryAcc(a); break; }
+        catch (e) {
+          firstErr ||= e;
+          if (a === acc && LIMIT_ERR.test(e.message)) send('limit:hit', { cardId: null, accountId: acc.id, accountName: acc.name, resetsAt: null, kind: /5-hour|five/i.test(e.message) ? 'five_hour' : /week/i.test(e.message) ? 'seven_day' : null, note: e.message });
+          if (!LIMIT_ERR.test(e.message) && !AUTH_ERR.test(e.message)) throw e;
+        }
+      }
+      if (!text) throw new Error(LIMIT_ERR.test(firstErr?.message) ? 'All your accounts are out of usage right now.' : `The account "${acc.name}" is not signed in to Claude Code.`);
+      const data = { text, count, at: Date.now(), lang, earlier };
+      storeSummary(dir, sessionId, data);
+      return data;
+    })().finally(() => summaryJobs.delete(sessionId));
+    summaryJobs.set(sessionId, job);
+    return job;
+  });
+  // ran out of limit: switch the active account and (optionally) let Claude carry on in that chat
+  handle('account:switchContinue', async ({ accountId, cardId, resume = true } = {}) => {
+    if (!board.accounts.some((a) => a.id === accountId)) throw new Error('That account no longer exists.');
+    board.activeAccount = accountId; saveBoard(false);
+    toWindow('board:replace', board); remote?.broadcast('board:replace', board);
+    if (cardId && resume && cardById(cardId)) await startRun(cardId, 'Please continue where you left off.');
+    return true;
+  });
+  // ---- review what Claude changed in this chat ----
+  const cardFiles = async (cardId) => { const c = cardById(cardId); if (!c?.sessionId) return { c, msgs: [] }; return { c, msgs: await getSessionMessages(c.sessionId) }; };
+  handle('changes:list', async (cardId) => { const { c, msgs } = await cardFiles(cardId); return c ? listChanges(msgs, c.cwd) : []; });
+  const ownFile = async (cardId, file) => { const { c, msgs } = await cardFiles(cardId); if (!c || !touchedFiles(msgs, c.cwd).includes(file)) throw new Error('Claude did not change that file in this chat.'); };
+  handle('changes:keep', async ({ cardId, file }) => { await ownFile(cardId, file); await keepFile(file); return true; });
+  handle('changes:undo', async ({ cardId, file }) => { await ownFile(cardId, file); return undoFile(file, (f) => shell.trashItem(f)); });
+
+  // ---- Plane: tickets in, results out ----
+  handle('plane:status', () => { const p = board.settings.plane || {}; return { configured: !!readSecret('plane'), url: p.url || '', slug: p.slug || '' }; });
+  handle('plane:set', async ({ url, slug, key } = {}) => {
+    const k = key || readSecret('plane'); if (!k) throw new Error('Paste your Plane API key first.');
+    const me = await planeClient({ url, slug, key: k }).me();
+    await planeClient({ url, slug, key: k }).projects();
+    board.settings.plane = { url, slug }; writeSecret('plane', k); saveBoard(false);
+    return { ok: true, name: me.display_name || me.first_name || me.email || 'you' };
+  });
+  handle('plane:clear', () => { writeSecret('plane', null); delete board.settings.plane; saveBoard(false); return true; });
+  const pc = () => { const k = readSecret('plane'), p = board.settings.plane; if (!k || !p) throw new Error('Connect Plane first in Settings → Plane.'); return planeClient({ ...p, key: k }); };
+  handle('plane:projects', async () => (await pc().projects()).map((p) => ({ id: p.id, name: p.name, ident: p.identifier })));
+  handle('plane:issues', async ({ projectId, ident }) => {
+    const c = pc(); const [me, states, list] = await Promise.all([c.me(), c.states(projectId).catch(() => []), c.issues(projectId)]);
+    const st = Object.fromEntries(states.map((x) => [x.id, x]));
+    return list.map((i) => { const s = typeof i.state === 'object' ? i.state : st[i.state] || {};
+      const assignees = (i.assignees || []).map((a) => (typeof a === 'object' ? a.id : a));
+      return { id: i.id, seq: i.sequence_id, ident: `${ident}-${i.sequence_id}`, name: i.name, state: s.name || '', group: s.group || '', mine: assignees.includes(me.id), priority: i.priority || 'none',
+        description: htmlToText(i.description_html || i.description_stripped || ''), link: c.link(ident, i.sequence_id) }; })
+      .filter((i) => !['completed', 'cancelled'].includes(i.group));
+  });
+  handle('plane:comment', async ({ cardId, text }) => {
+    const card = cardById(cardId); if (!card?.plane) throw new Error('This card is not linked to a Plane ticket.');
+    const html = String(text).split(/\n{2,}/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')}</p>`).join('');
+    await pc().comment(card.plane.projectId, card.plane.issueId, html); return true;
+  });
+
+  // ---- repeating chats ----
+  handle('schedule:set', ({ cardId, schedule }) => {
+    const c = cardById(cardId); if (!c) throw new Error('Card not found');
+    const s = schedule?.every ? { ...schedule, next: nextRun(schedule) } : null;
+    patchCard(cardId, { schedule: s }); return s;
+  });
+  handle('widget:status', async () => { if (!lastLimits) { try { await handlers['usage:limits']({}); } catch {} } return statusSnapshot(); });
+  handle('shell:status', () => ({ menuBar: !!tray, notify: Notification.isSupported() }));
+
+  handle('pending:list', () => [...pending].map(([id, p]) => ({ id, cardId: p.cardId, toolName: p.toolName, input: p.input })));
+  const bId = (id) => String(id).startsWith('browser:') ? String(id).slice(8) : null;
+  handle('devices:list', async () => { const r = await listDevices(); r.devices = [...listBrowsers(), ...r.devices]; return r; });
+  handle('devices:frame', ({ id, maxW }) => bId(id) ? browserFrame(bId(id), Math.min(1280, maxW || 540)) : deviceFrame(id, Math.min(1200, maxW || 540)));
+  handle('devices:input', ({ id, action }) => (bId(id) ? browserInput(bId(id), action) : deviceInput(id, action)).then(() => true));
+  handle('browser:close', (cardId) => { closeBrowser(cardId); return true; });
+  handle('devices:openSim', () => openSimulatorApp());
+  handle('remote:status', () => remoteStatus());
+  handle('remote:set', async (on) => {
+    board.settings.remote.enabled = !!on;
+    if (on) await remote.start(board.settings.remote); else remote.stop();
+    saveBoard(false); return remoteStatus();
+  });
+  handle('remote:newCode', async () => {
+    board.settings.remote.token = crypto.randomBytes(18).toString('base64url');
+    remote.setToken(board.settings.remote.token); saveBoard(false); return remoteStatus();
+  });
+  handle('runs:get', () => Object.fromEntries([...runs].filter(([, v]) => !v.finishedTurn).map(([k, v]) => [k, v.state])));
+  handle('sessions:list', async () => {
+    const list = await listSessions({ limit: 2000 });
+    return list.map((s) => ({ sessionId: s.sessionId, title: s.customTitle || s.summary || s.firstPrompt || 'Untitled chat', firstPrompt: s.firstPrompt || '', cwd: s.cwd || '', branch: s.gitBranch || '', lastModified: s.lastModified, createdAt: s.createdAt }));
+  });
+  handle('session:messages', async (id) => (await getSessionMessages(id)).slice(-400));
+  handle('session:rename', async ({ sessionId, title }) => { try { await renameSession(sessionId, title); } catch {} return true; });
+
+  handle('chat:send', async ({ cardId, text, images, mode }) => { await startRun(cardId, text, images, mode); return true; });
+  handle('chat:watch', ({ cardId, sessionId, who = 'desktop' }) => { if (cardId && sessionId) extraWatch.set(who, { cardId, sessionId }); else extraWatch.delete(who); refreshWatch(); return true; });
+  handle('chat:busyList', () => busyCards());
+  // usage: plan limits per account, and which chats used the most tokens
+  handle('usage:limits', async ({ fresh } = {}) => { lastLimits = Object.fromEntries(await Promise.all(board.accounts.map(async (acc) =>
+    [acc.id, await planLimits(acc, { env: accountEnv(acc), claude: CLAUDE, cwd: HOME }, fresh ? 0 : 60000)]))); trayRefresh(); return lastLimits; });
+  handle('usage:tokens', async () => {
+    const u = await tokenUsage(path.join(CLAUDE_HOME, 'projects'));
+    const cards = board.cards.filter((c) => c.sessionId && u.bySession[c.sessionId]).map((c) => ({ cardId: c.id, key: c.key, title: c.title, projectId: c.projectId, ...u.bySession[c.sessionId] }));
+    const names = Object.fromEntries((await listSessions({ limit: 2000 }).catch(() => [])).map((x) => [x.sessionId, x.customTitle || x.summary || x.firstPrompt]));
+    const onBoard = new Set(board.cards.map((c) => c.sessionId));
+    const other = Object.entries(u.bySession).filter(([sid]) => !onBoard.has(sid)).map(([sid, v]) => ({ sessionId: sid, title: String(names[sid] || 'Chat').slice(0, 90), ...v }));
+    const top = (k) => [...cards, ...other].filter((x) => x[k]).sort((a, b) => b[k] - a[k]).slice(0, 12);
+    return { today: u.today, week: u.week, days: u.days, byModel: u.byModel, topToday: top('today'), topWeek: top('week') };
+  });
+  handle('chat:stop', async (cardId) => { const r = runs.get(cardId); if (r) { try { await r.q.interrupt(); } catch {} } return !!r; });
+  handle('perm:respond', ({ id, allow, answers, message }) => {
+    const p = pending.get(id); if (!p) return false;
+    pending.delete(id);
+    p.resolve(allow ? { behavior: 'allow', updatedInput: answers ? { ...p.input, answers } : p.input } : { behavior: 'deny', message: message || 'The user said no in Claude Board.' });
+    if (![...pending.values()].some((x) => x.cardId === p.cardId)) { const r = runs.get(p.cardId); if (r) r.state = 'running'; runState(p.cardId, 'running'); }
+    return true;
+  });
+
+  handle('repos:scan', (root) => scanRepos(root));
+  handle('folder:pick', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
+  handle('files:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
+    if (r.canceled) return [];
+    return r.filePaths.map((p) => {
+      const ext = path.extname(p).toLowerCase();
+      const type = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }[ext];
+      const size = fs.statSync(p).size;
+      return type && size < 5e6 ? { path: p, type, data: fs.readFileSync(p).toString('base64') } : { path: p };
+    });
+  });
+  handle('open:external', (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
+  handle('open:folder', (p) => { if (p && fs.existsSync(p)) shell.openPath(p); });
+
+  handle('account:add', (name) => {
+    const id = 'a_' + crypto.randomUUID().slice(0, 8);
+    const dir = accountDir(id); linkShared(dir);
+    board.accounts.push({ id, name: name || 'Account', dir }); saveBoard();
+    return id;
+  });
+  handle('account:remove', (id) => {
+    if (id === 'main') return false;
+    const acc = board.accounts.find((a) => a.id === id); if (!acc) return false;
+    board.accounts = board.accounts.filter((a) => a.id !== id);
+    if (board.activeAccount === id) board.activeAccount = 'main';
+    saveBoard();
+    // remove only this account's own folder; the linked history stays where it is
+    if (acc.dir && acc.dir.startsWith(path.join(app.getPath('userData'), 'accounts'))) {
+      for (const name of fs.readdirSync(acc.dir)) { const f = path.join(acc.dir, name); if (fs.lstatSync(f).isSymbolicLink()) fs.unlinkSync(f); }
+      fs.rmSync(acc.dir, { recursive: true, force: true });
+    }
+    return true;
+  });
+  handle('account:status', (id) => authStatus(board.accounts.find((a) => a.id === id)));
+  handle('account:login', ({ id, kind }) => { const a = board.accounts.find((x) => x.id === id); if (a) startLogin(a, kind); return true; });
+  handle('account:logout', (id) => new Promise((res) => {
+    const a = board.accounts.find((x) => x.id === id); if (!a || !CLAUDE) return res(false);
+    execFile(CLAUDE, ['auth', 'logout'], { env: accountEnv(a), cwd: HOME, timeout: 20000 }, () => res(true));
+  }));
+
+  handle('theme:set', (t) => { nativeTheme.themeSource = t === 'light' || t === 'dark' ? t : 'system'; });
+  handle('voice:status', () => ({ bin: !!whisperBin(), model: fs.existsSync(VOICE_MODEL()) }));
+  handle('voice:mic', async () => (process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone')));
+  handle('voice:transcribe', async (wavBytes) => {
+    const bin = whisperBin();
+    if (!bin || !fs.existsSync(VOICE_MODEL())) throw new Error('Voice is not set up yet.');
+    const f = path.join(os.tmpdir(), `claude-board-${Date.now()}.wav`);
+    fs.writeFileSync(f, Buffer.from(wavBytes));
+    try {
+      const text = await new Promise((resolve, reject) => execFile(bin, ['-m', VOICE_MODEL(), '-f', f, '-l', 'auto', '-nt', '-np'], { timeout: 120000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))));
+      return text.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+    } finally { fs.rmSync(f, { force: true }); }
+  });
+  handle('app:info', () => ({ claude: CLAUDE, claudeVersion: CLAUDE_VERSION, version: app.getVersion(), userData: app.getPath('userData') }));
+  // update Claude Code in place, then pick the newest copy again
+  handle('claude:update', () => new Promise((resolve) => {
+    if (!CLAUDE) return resolve({ ok: false, error: 'Claude Code was not found.' });
+    execFile(CLAUDE, ['update'], { timeout: 300000, env: cleanEnv(), cwd: HOME }, (err, out, errOut) => {
+      const before = CLAUDE_VERSION; pickClaude();
+      resolve({ ok: !err || verNum(CLAUDE_VERSION) > verNum(before), before, version: CLAUDE_VERSION, log: String(out || errOut || err?.message || '').slice(-1500) });
+    });
+  }));
+}
+
+// ---------- secrets (encrypted with the macOS keychain) ----------
+const SECRETS = () => path.join(app.getPath('userData'), 'secrets.json');
+function readSecret(name) {
+  try { const v = JSON.parse(fs.readFileSync(SECRETS(), 'utf8'))[name]; return v ? safeStorage.decryptString(Buffer.from(v, 'base64')) : null; } catch { return null; }
+}
+function writeSecret(name, value) {
+  let all = {}; try { all = JSON.parse(fs.readFileSync(SECRETS(), 'utf8')); } catch {}
+  if (value) all[name] = safeStorage.encryptString(value).toString('base64'); else delete all[name];
+  fs.writeFileSync(SECRETS(), JSON.stringify(all), { mode: 0o600 });
+}
+
+// ---------- menu bar + notifications ----------
+let tray = null, trayT = null, lastLimits = null;
+const recentDone = new Map();
+function showWindow(cmd) {
+  if (!win || win.isDestroyed()) createWindow();
+  win.show(); win.focus(); app.focus({ steal: true });
+  if (cmd) { if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(() => toWindow('shell:cmd', cmd), 600)); else toWindow('shell:cmd', cmd); }
+}
+function notifyCard(cardId, body) {
+  if (board.settings.notify === false || !Notification.isSupported()) return;
+  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return;
+  const c = cardById(cardId); if (!c) return;
+  const n = new Notification({ title: `${c.key} · ${c.title}`.slice(0, 90), body });
+  n.on('click', () => showWindow({ cmd: 'open', cardId })); n.show();
+}
+function applyShell() {
+  const s = board.settings;
+  if (s.menuBar !== false) {
+    if (!tray) { tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray', 'trayTemplate.png'))); tray.setToolTip('Claude Board'); }
+    trayRefresh();
+  } else if (tray) { tray.destroy(); tray = null; }
+  if (process.platform === 'darwin' && app.dock) { if (s.hideDock && s.menuBar !== false) app.dock.hide(); else app.dock.show(); }
+}
+function trayRefresh() {
+  if (!tray) return;
+  clearTimeout(trayT); trayT = setTimeout(() => {
+    if (!tray) return;
+    const label = (c) => `${c.key} · ${c.title.length > 42 ? c.title.slice(0, 41) + '…' : c.title}`;
+    const st = statusSnapshot();
+    const needs = new Map(st.needs.map((x) => [x.id, `${label(cardById(x.id))} — ${x.why === 'approval' ? 'wants approval' : 'asked you something'}`]));
+    const working = st.working.map((x) => cardById(x.id)), done = st.done.map((x) => cardById(x.id));
+    const open = (cardId) => () => showWindow({ cmd: 'open', cardId });
+    const items = [];
+    const section = (title, rows) => { if (!rows.length) return; items.push({ label: title, enabled: false }); rows.forEach((r) => items.push(r)); items.push({ type: 'separator' }); };
+    section(`Needs you (${needs.size})`, [...needs].map(([id, l]) => ({ label: l, click: open(id) })));
+    section(`Working (${working.length})`, working.map((c) => ({ label: label(c), click: open(c.id) })));
+    section('Finished recently', done.map((c) => ({ label: label(c), click: open(c.id) })));
+    const u = st.usage, sched = st.nextRepeat;
+    if (u) items.push({ label: `${u.account}: 5-hour ${u.five ?? '–'}${u.five != null ? '%' : ''} · week ${u.week ?? '–'}${u.week != null ? '%' : ''}`, enabled: false });
+    if (sched) items.push({ label: `Next repeat: ${sched.key} · ${new Date(sched.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`, enabled: false });
+    if (u || sched) items.push({ type: 'separator' });
+    items.push({ label: 'Open Claude Board', click: () => showWindow() }, { label: 'New chat…', click: () => showWindow({ cmd: 'new' }) }, { type: 'separator' }, { label: 'Quit Claude Board', click: () => app.quit() });
+    tray.setContextMenu(Menu.buildFromTemplate(items));
+    if (process.env.CB_DEBUG) console.log('[tray]', JSON.stringify(items.map((i) => i.label || '—')));
+    tray.setTitle(needs.size ? ` ${needs.size}` : working.length ? ' …' : '');
+    tray.setToolTip(needs.size ? `Claude Board · ${needs.size} chat${needs.size === 1 ? '' : 's'} need you` : working.length ? `Claude Board · ${working.length} working` : 'Claude Board');
+  }, 300);
+}
+
+// what needs you / is working / just finished: shared by the menu bar and the iPhone widgets
+function statusSnapshot() {
+  const brief = (c, extra) => ({ id: c.id, key: c.key, title: c.title, project: projectOf(c)?.name || '', ...extra });
+  const needs = new Map();
+  for (const [, p] of pending) { const c = cardById(p.cardId); if (c && !needs.has(c.id)) needs.set(c.id, brief(c, { why: 'approval' })); }
+  for (const c of board.cards) {
+    if (needs.has(c.id) || !c.sessionId || runs.has(c.id) || c.col === 'done') continue;
+    try { if (cardQuestion(path.join(CLAUDE_HOME, 'projects'), c.sessionId)) needs.set(c.id, brief(c, { why: 'question' })); } catch {}
+  }
+  const working = [...runs].filter(([id, r]) => !r.finishedTurn && !needs.has(id)).map(([id]) => cardById(id)).filter(Boolean).map((c) => brief(c));
+  const done = [...recentDone].filter(([id, t]) => Date.now() - t < 2 * 3600e3 && !runs.has(id) && !needs.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([id, t]) => { const c = cardById(id); return c && brief(c, { at: t }); }).filter(Boolean);
+  const act = board.accounts.find((a) => a.id === board.activeAccount), l = lastLimits?.[act?.id];
+  const w5 = l?.windows?.find((w) => /Current/.test(w.label)), wk = l?.windows?.find((w) => w.label === 'This week · all models');
+  const sched = board.cards.filter((c) => c.schedule?.next).sort((a, b) => a.schedule.next - b.schedule.next)[0];
+  return { at: Date.now(), needs: [...needs.values()], working, done,
+    usage: act && (w5 || wk) ? { account: act.name, five: w5 ? Math.round(w5.pct) : null, week: wk ? Math.round(wk.pct) : null } : null,
+    nextRepeat: sched ? { id: sched.id, key: sched.key, title: sched.title, at: sched.schedule.next } : null };
+}
+
+// ---------- repeating chats ----------
+function scheduleTick() {
+  const now = Date.now();
+  for (const c of [...board.cards]) {
+    const s = c.schedule; if (!s?.every || s.paused) continue;
+    if (!s.next) { patchCard(c.id, { schedule: { ...s, next: nextRun(s, now) } }); continue; }
+    if (now < s.next) continue;
+    const late = now - s.next;
+    patchCard(c.id, { schedule: { ...s, last: now, next: nextRun(s, now) } });
+    if (late > 12 * 3600e3) continue; // the Mac was off or asleep for long: skip instead of a surprise run
+    fireSchedule(c);
+  }
+}
+function fireSchedule(c) {
+  const text = c.schedule.prompt || c.prompt || 'Check again and tell me what changed since last time.';
+  let target = c;
+  if (c.schedule.fresh) {
+    const p = projectOf(c); p.seq = (p.seq || 0) + 1;
+    target = { id: 'c_' + crypto.randomBytes(6).toString('hex') + Date.now().toString(36), projectId: p.id, key: `${p.key}-${p.seq}`, sessionId: null,
+      title: `${c.title} · ${new Date().toLocaleDateString([], { day: 'numeric', month: 'short' })}`, prompt: text, cwd: c.cwd, col: p.columns[0].id,
+      priority: c.priority || 'none', createdAt: Date.now(), mode: c.mode, model: c.model, fromSchedule: c.id };
+    board.cards.push(target); saveBoard(false); send('board:replace', board);
+  } else if (runs.get(c.id) && !runs.get(c.id).finishedTurn) return; // still busy from last time
+  startRun(target.id, text).catch((e) => send('chat:event', { cardId: target.id, m: { type: 'app_error', message: 'Scheduled run could not start: ' + String(e?.message || e) } }));
+}
+
+// ---------- window ----------
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1520, height: 940, minWidth: 980, minHeight: 620, title: 'Claude Board',
+    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111214' : '#f6f6f4',
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  if (process.env.CB_DEBUG) win.webContents.on('console-message', (e) => console.log('RENDERER', e.level, e.message, e.lineNumber));
+  if (process.env.CB_SHOT && process.env.CB_FAKE_LIMIT) win.webContents.once('did-finish-load', () => setTimeout(() => toWindow('limit:hit', JSON.parse(process.env.CB_FAKE_LIMIT)), 1500));
+  if (process.env.CB_SHOT) win.webContents.once('did-finish-load', () => setTimeout(async () => {
+    if (process.env.CB_EVAL) { try { fs.writeFileSync(process.env.CB_SHOT + '.json', JSON.stringify(await win.webContents.executeJavaScript(process.env.CB_EVAL))); } catch (e) { fs.writeFileSync(process.env.CB_SHOT + '.json', String(e)); } }
+    const img = await win.webContents.capturePage(); fs.writeFileSync(process.env.CB_SHOT, img.toPNG());
+    app.quit();
+  }, Number(process.env.CB_WAIT || 4000)));
+}
+
+app.setName('Claude Board');
+async function remoteStatus() {
+  const r = board.settings.remote, ips = lanAddresses();
+  const urls = ips.map((i) => `http://${i.address}:${r.port}/m/#t=${r.token}`);
+  return { enabled: r.enabled, running: remote.running, port: r.port, phones: remote.clients(), urls, ips,
+    qr: urls[0] ? await QRCode.toDataURL(urls[0], { margin: 1, width: 360 }) : null };
+}
+
+app.whenReady().then(async () => {
+  loadShellEnv();
+  loadBoard();
+  board.settings.remote = { enabled: false, port: 7420, token: crypto.randomBytes(18).toString('base64url'), ...(board.settings.remote || {}) };
+  saveBoard(false);
+  const usedBrowser = new Set();
+  setBrowserHooks({
+    onChange: () => send('devices:changed', {}),
+    onUse: (cardId) => { if (!usedBrowser.has(cardId)) { usedBrowser.add(cardId); send('browser:active', { cardId }); } },
+  });
+  startSync({ projectsDir: path.join(CLAUDE_HOME, 'projects'), emit: send, isOurs: (cardId) => runs.has(cardId) || Date.now() - (runEnded.get(cardId) || 0) < 4000 });
+  refreshWatch();
+  await startBridge((cardId) => { const c = cardById(cardId); return c ? `Browser · ${c.key}` : 'Browser'; });
+  remote = createRemote({ dir: path.join(__dirname, 'mobile'), handlers });
+  if (board.settings.remote.enabled) remote.start(board.settings.remote).catch((e) => console.error('Phone access could not start:', e.message));
+  nativeTheme.themeSource = ['light', 'dark'].includes(board.settings.theme) ? board.settings.theme : 'system';
+  ipc();
+  createWindow();
+  applyShell();
+  setTimeout(scheduleTick, 8000); setInterval(scheduleTick, 30000);
+  setInterval(trayRefresh, 30000);
+  app.on('activate', () => { if (!win || win.isDestroyed()) createWindow(); else win.show(); }); // Claude's hidden browser pages are windows too
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
