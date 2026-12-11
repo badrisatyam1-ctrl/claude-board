@@ -264,11 +264,15 @@
       </section>
       <section data-pane="phone" hidden>
         <h3>Phone access</h3>
-        <p class="lead">Use Claude Board from your phone: see the board, chat, approve requests and control simulators. Your phone must be on the same Wi-Fi as this Mac. Only a phone that scanned this code can connect.</p>
+        <p class="lead">Use Claude Board from your phone: see the board, chat, approve requests and control simulators. At home over Wi-Fi, or from anywhere with Tailscale. Only a phone that scanned this code can connect.</p>
         <div class="set-row"><div><b>Allow my phone to connect</b><p id="phoneState">Off</p></div><label class="switch"><input type="checkbox" id="sPhone"><span></span></label></div>
+        <div class="ts-box" id="tsBox" hidden></div>
+        <div class="set-row" id="awakeRow" hidden><div><b>Keep this Mac awake</b><p id="awakeNote">So your phone can reach it while you're out. Keep it plugged in. With the lid closed, a MacBook still sleeps unless it's on power with an external display.</p></div><label class="switch"><input type="checkbox" id="sAwake"><span></span></label></div>
         <div class="phone-pair" id="phonePair" hidden>
           <img id="phoneQr" alt="QR code to open Claude Board on your phone">
-          <div><b>Scan with your phone's camera</b>
+          <div><div class="seg sm" id="phoneMode" hidden><button data-v="anywhere">Anywhere</button><button data-v="home">Home Wi-Fi only</button></div>
+            <b id="phoneScanTitle">Scan with your phone's camera</b>
+            <p class="note" id="phoneScanNote"></p>
             <p class="note">Then use Share → Add to Home Screen to keep it as an app.</p>
             <p class="note">Or open: <code id="phoneUrl"></code></p>
             <button class="btn ghost danger-text" type="button" id="phoneNewCode">Make a new code (disconnects phones)</button></div>

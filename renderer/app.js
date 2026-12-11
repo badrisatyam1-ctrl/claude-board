@@ -934,14 +934,41 @@ function attachTouch(scr, send) {
 }
 
 // ---------- phone access ----------
+let phoneMode = null;
 async function drawPhone(st) {
   st = st || await api.remoteStatus();
+  const on = st.enabled && st.running, ts = st.tailscale || {};
   $('#sPhone').checked = st.enabled;
   $('#phoneState').textContent = !st.enabled ? 'Off' : st.running ? `On · ${st.phones} phone${st.phones === 1 ? '' : 's'} connected` : 'Could not start (port in use?)';
-  $('#phonePair').hidden = !(st.enabled && st.running);
-  if (st.qr) $('#phoneQr').src = st.qr;
-  $('#phoneUrl').textContent = st.urls[0] ? st.urls[0].replace(/#t=.*/, '#t=…') : 'No network found';
+  $('#phonePair').hidden = !on;
+  // Tailscale: works away from home
+  const box = $('#tsBox'); box.hidden = !on;
+  if (ts.connected) box.innerHTML = `<div class="ts-ok">✓ <b>Works away from home</b> through Tailscale${ts.name ? ` (${esc(ts.name.split('.')[0])})` : ''}. Your phone needs the Tailscale app too, signed in to the same account.</div>`;
+  else if (ts.installed) box.innerHTML = `<div class="ts-warn"><b>Tailscale is installed but not connected.</b> Open it and sign in, then this page updates by itself.<div class="row"><button class="btn sm" type="button" data-ts="open">Open Tailscale</button></div></div>`;
+  else box.innerHTML = `<div class="ts-guide"><b>Use your phone when you're out</b> (free, about 2 minutes)
+    <ol><li>Install Tailscale on this Mac and sign in (Google, GitHub, Apple or Microsoft).</li>
+    <li>Install Tailscale on your phone (App Store or Google Play) and sign in with the same account.</li>
+    <li>Come back here. The code below switches to one that works anywhere.</li></ol>
+    <p class="note">Tailscale is a private network between your own devices. Nothing on this Mac becomes reachable from the internet, and it's free for personal use.</p>
+    <div class="row"><button class="btn accent sm" type="button" data-ts="open">Get Tailscale for Mac</button></div></div>`;
+  box.querySelectorAll('[data-ts=open]').forEach((b) => (b.onclick = () => api.tailscaleOpen()));
+  // which code to show
+  if (!st.anywhere) phoneMode = 'home'; else if (!phoneMode || (phoneMode === 'anywhere' && !st.anywhere)) phoneMode = 'anywhere';
+  $('#phoneMode').hidden = !(st.anywhere && st.home);
+  $$('#phoneMode button').forEach((b) => b.classList.toggle('on', b.dataset.v === phoneMode));
+  const url = phoneMode === 'anywhere' ? st.anywhere : st.home, qr = phoneMode === 'anywhere' ? st.qrAnywhere : st.qrHome;
+  if (qr) $('#phoneQr').src = qr;
+  $('#phoneScanNote').textContent = phoneMode === 'anywhere' ? 'Works at home and outside, as long as Tailscale is on on your phone. If you added the Wi-Fi version to your Home Screen before, add this one too.' : 'Works only while your phone is on the same Wi-Fi as this Mac.';
+  $('#phoneUrl').textContent = url ? url.replace(/#t=.*/, '#t=…') : 'No network found';
+  // keep awake
+  $('#awakeRow').hidden = !on; $('#sAwake').checked = !!st.awake?.on;
+  $('#awakeNote').textContent = st.awake?.active ? (st.awake.battery ? 'Keeping this Mac awake. It is on battery, so plug it in to keep it reachable for long.' : 'Keeping this Mac awake while phone access is on. With the lid closed, a MacBook still sleeps unless it has power and an external display.')
+    : 'So your phone can reach it while you\'re out. Keep it plugged in. With the lid closed, a MacBook still sleeps unless it has power and an external display.';
 }
+$$('#phoneMode button').forEach((b) => (b.onclick = () => { phoneMode = b.dataset.v; drawPhone(); }));
+$('#sAwake').onchange = async () => { try { drawPhone(await api.remoteAwake($('#sAwake').checked)); } catch (e) { toast(cleanErr(e)); } };
+// refresh while the Phone pane is open, so connecting Tailscale shows up by itself
+setInterval(() => { if ($('#setDlg').open && !$('section[data-pane=phone]').hidden && $('#sPhone').checked) drawPhone().catch(() => {}); }, 5000);
 $('#sPhone').onchange = async () => { try { drawPhone(await api.remoteSet($('#sPhone').checked)); } catch (e) { toast(cleanErr(e)); drawPhone(); } };
 $('#phoneNewCode').onclick = async () => drawPhone(await api.remoteNewCode());
 // the phone changed something: take its version of the board

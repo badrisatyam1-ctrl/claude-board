@@ -20,7 +20,7 @@ It sits next to Claude Code rather than replacing it: chats are the same session
 - **Summaries.** Plain-language summary of Claude's last reply, on demand.
 - **Voice.** Dictate messages, have replies read aloud, or use hands-free talk mode.
 - **Daily sync.** A standup-style summary of what got done.
-- **Phone access.** A web app on your phone over your local network (pair with a QR code), with the same board and chats.
+- **Phone access.** A web app on your phone (pair with a QR code), with the same board and chats. Works on your home Wi-Fi, and from anywhere with [Tailscale](https://tailscale.com) (free for personal use, nothing exposed to the internet). Optional switch to keep the Mac awake while phone access is on.
 - **Devices.** View and control iOS simulators and Android emulators.
 - **Claude's browser.** A browser Claude can drive, visible on the board and on the phone.
 - **Themes** and a welcome tour.

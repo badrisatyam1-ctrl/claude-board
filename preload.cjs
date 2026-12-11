@@ -55,7 +55,7 @@ contextBridge.exposeInMainWorld('board', {
   deviceInput: call('devices:input'),
   openSimulator: call('devices:openSim'),
   remoteStatus: call('remote:status'),
-  remoteSet: call('remote:set'),
+  remoteSet: call('remote:set'), remoteAwake: call('remote:awake'), tailscaleOpen: call('tailscale:open'),
   remoteNewCode: call('remote:newCode'),
   onBoard: on('board:changed'),
   onBoardReplace: on('board:replace'),

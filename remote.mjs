@@ -15,11 +15,41 @@ const ALLOWED = new Set([
 const STATIC = { '/m/': ['index.html', 'text/html'], '/m/index.html': ['index.html', 'text/html'], '/m/app.js': ['app.js', 'text/javascript'],
   '/m/styles.css': ['styles.css', 'text/css'], '/m/manifest.json': ['manifest.json', 'application/manifest+json'], '/m/icon.svg': ['icon.svg', 'image/svg+xml'], '/m/icon-180.png': ['icon-180.png', 'image/png'], '/m/icon-512.png': ['icon-512.png', 'image/png'] };
 
+// Tailscale gives each device a 100.64.0.0/10 address on a VPN (utun) interface. Some Wi-Fi and mobile
+// networks use the same range on en0, so the interface type matters, not just the address.
+const isTailnet = (ip) => { const [a, b] = ip.split('.').map(Number); return a === 100 && b >= 64 && b <= 127; };
+
 export function lanAddresses() {
   const out = [];
   for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list || [])
-    if (a.family === 'IPv4' && !a.internal) out.push({ name, address: a.address });
+    if (a.family === 'IPv4' && !a.internal && !(name.startsWith('utun') && isTailnet(a.address))) out.push({ name, address: a.address });
   return out.sort((a, b) => (a.name === 'en0' ? -1 : b.name === 'en0' ? 1 : 0));
+}
+
+const TS_CLI = ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
+let tsCache = { at: 0, v: null };
+/** Is Tailscale installed and connected? Returns { installed, connected, ip, name }. */
+export async function tailscaleInfo() {
+  if (process.env.CB_SHOT && process.env.CB_FAKE_TS) return JSON.parse(process.env.CB_FAKE_TS); // test hook
+  if (Date.now() - tsCache.at < 4000 && tsCache.v) return tsCache.v;
+  const cli = TS_CLI.find((p) => fs.existsSync(p));
+  const installed = !!cli || fs.existsSync('/Applications/Tailscale.app');
+  let ip = null, name = null;
+  for (const [ifname, list] of Object.entries(os.networkInterfaces()))
+    for (const a of list || []) if (a.family === 'IPv4' && ifname.startsWith('utun') && isTailnet(a.address)) ip = ip || a.address;
+  if (cli) {
+    try {
+      const { execFile } = await import('node:child_process');
+      const out = await new Promise((res, rej) => execFile(cli, ['status', '--json'], { timeout: 2500 }, (e, so) => (e && !so ? rej(e) : res(so))));
+      const j = JSON.parse(out);
+      if (j.BackendState === 'Running' && j.Self) {
+        ip = (j.Self.TailscaleIPs || []).find((x) => x.includes('.')) || ip;
+        name = (j.Self.DNSName || '').replace(/\.$/, '') || null;
+      } else if (j.BackendState) ip = null; // stopped or logged out
+    } catch {}
+  }
+  tsCache = { at: Date.now(), v: { installed, connected: !!ip, ip, name } };
+  return tsCache.v;
 }
 
 export function createRemote({ dir, handlers }) {

@@ -1,6 +1,6 @@
 // Claude Board — main process.
 // Runs Claude Code chats through the Claude Agent SDK with the user's own `claude` CLI and logins.
-import { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, Tray, Menu, nativeImage, Notification, safeStorage } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, Tray, Menu, nativeImage, Notification, safeStorage, powerSaveBlocker, powerMonitor } from 'electron';
 import { query, listSessions, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk';
 import { pickModel, MODEL_NAMES } from './pick.mjs';
 import { changes as listChanges, touchedFiles, keep as keepFile, undo as undoFile } from './changes.mjs';
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import QRCode from 'qrcode';
 import { listDevices, frame as deviceFrame, input as deviceInput, openSimulatorApp } from './devices.mjs';
-import { createRemote, lanAddresses } from './remote.mjs';
+import { createRemote, lanAddresses, tailscaleInfo } from './remote.mjs';
 import { question as cardQuestion, gitStatus } from './insight.mjs';
 import { windowFor, gather as gatherDay, prompt as dailyPrompt } from './daily.mjs';
 import { startSync, setWatched, busyCards } from './sync.mjs';
@@ -326,7 +326,7 @@ function ipc() {
     // account folders and phone-access settings are owned here, never by a window or a phone
     board = { ...next, accounts: board.accounts.map((a) => ({ ...a, name: next.accounts?.find((x) => x.id === a.id)?.name || a.name })),
       settings: { ...next.settings, remote: board.settings.remote, plane: board.settings.plane } };
-    saveBoard(false); applyShell();
+    saveBoard(false); applyShell(); applyAwake();
     if (ctx?.remote) toWindow('board:replace', board); else remote?.broadcast('board:replace', board);
     return true;
   });
@@ -464,8 +464,10 @@ function ipc() {
   handle('remote:set', async (on) => {
     board.settings.remote.enabled = !!on;
     if (on) await remote.start(board.settings.remote); else remote.stop();
-    saveBoard(false); return remoteStatus();
+    saveBoard(false); applyAwake(); return remoteStatus();
   });
+  handle('remote:awake', async (on) => { board.settings.keepAwake = !!on; saveBoard(false); applyAwake(); return remoteStatus(); });
+  handle('tailscale:open', () => { if (fs.existsSync('/Applications/Tailscale.app')) shell.openPath('/Applications/Tailscale.app'); else shell.openExternal('https://tailscale.com/download/mac'); return true; });
   handle('remote:newCode', async () => {
     board.settings.remote.token = crypto.randomBytes(18).toString('base64url');
     remote.setToken(board.settings.remote.token); saveBoard(false); return remoteStatus();
@@ -694,11 +696,23 @@ function createWindow() {
 }
 
 app.setName('Claude Board');
+// keep the Mac from going to sleep while the phone may need it (only while phone access is on)
+let awakeId = null;
+function applyAwake() {
+  const want = board.settings.keepAwake === true && board.settings.remote?.enabled && remote?.running;
+  if (want && (awakeId == null || !powerSaveBlocker.isStarted(awakeId))) awakeId = powerSaveBlocker.start('prevent-app-suspension');
+  if (!want && awakeId != null) { if (powerSaveBlocker.isStarted(awakeId)) powerSaveBlocker.stop(awakeId); awakeId = null; }
+}
+
 async function remoteStatus() {
-  const r = board.settings.remote, ips = lanAddresses();
-  const urls = ips.map((i) => `http://${i.address}:${r.port}/m/#t=${r.token}`);
-  return { enabled: r.enabled, running: remote.running, port: r.port, phones: remote.clients(), urls, ips,
-    qr: urls[0] ? await QRCode.toDataURL(urls[0], { margin: 1, width: 360 }) : null };
+  const r = board.settings.remote, ips = lanAddresses(), ts = await tailscaleInfo();
+  const link = (host) => `http://${host}:${r.port}/m/#t=${r.token}`;
+  const home = ips.map((i) => link(i.address)), anywhere = ts.connected ? link(ts.ip) : null;
+  const qr = (u) => (u ? QRCode.toDataURL(u, { margin: 1, width: 360 }) : null);
+  const urls = anywhere ? [anywhere, ...home] : home;
+  return { enabled: r.enabled, running: remote.running, port: r.port, phones: remote.clients(), urls, ips, tailscale: ts,
+    home: home[0] || null, anywhere, qr: await qr(urls[0]), qrHome: await qr(home[0]), qrAnywhere: await qr(anywhere),
+    awake: { on: board.settings.keepAwake === true, active: awakeId != null && powerSaveBlocker.isStarted(awakeId), battery: powerMonitor.isOnBatteryPower() } };
 }
 
 app.whenReady().then(async () => {
@@ -715,7 +729,7 @@ app.whenReady().then(async () => {
   refreshWatch();
   await startBridge((cardId) => { const c = cardById(cardId); return c ? `Browser · ${c.key}` : 'Browser'; });
   remote = createRemote({ dir: path.join(__dirname, 'mobile'), handlers });
-  if (board.settings.remote.enabled) remote.start(board.settings.remote).catch((e) => console.error('Phone access could not start:', e.message));
+  if (board.settings.remote.enabled) remote.start(board.settings.remote).then(applyAwake).catch((e) => console.error('Phone access could not start:', e.message));
   nativeTheme.themeSource = ['light', 'dark'].includes(board.settings.theme) ? board.settings.theme : 'system';
   ipc();
   createWindow();
