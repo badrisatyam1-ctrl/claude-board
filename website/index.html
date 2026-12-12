@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Board: a sprint board for your Claude Code chats</title>
+<meta name="description" content="A free, open-source Mac app that puts every Claude Code chat on a board, so you see what needs you, what's running and what's done. With a phone app for when you're out.">
+<meta property="og:title" content="Claude Board">
+<meta property="og:description" content="A sprint board for your Claude Code chats. Free and open source.">
+<meta property="og:image" content="img/board.jpg">
+<meta name="theme-color" content="#0c0e16">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top"><img src="img/icon.png" alt="" width="28" height="28">Claude Board</a>
+    <nav class="links">
+      <a href="#features">Features</a>
+      <a href="#phone">Phone</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a class="gh" href="https://github.com/bouchinaseifeddine/claude-board" target="_blank" rel="noopener">GitHub</a>
+      <a class="btn small heart" href="#donate">♥ Support</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <!-- hero -->
+  <section class="hero">
+    <div class="glow"></div>
+    <div class="wrap">
+      <p class="eyebrow">Free · open source · for macOS</p>
+      <h1>Your Claude Code chats,<br><span class="grad">on one board.</span></h1>
+      <p class="lead">Claude Board puts every Claude Code chat on a card. See at a glance what needs you, what Claude is working on, and what's done. Answer, approve and review without hunting through terminals.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/bouchinaseifeddine/claude-board/releases/latest/download/Claude-Board-mac-arm64.zip" data-download>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"/></svg>Download for Mac
+        </a>
+        <a class="btn ghost" href="https://github.com/bouchinaseifeddine/claude-board" target="_blank" rel="noopener">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 0 0-2 12.7c.3 0 .4-.2.4-.4v-1.3c-1.8.4-2.2-.8-2.2-.8-.3-.8-.7-1-.7-1-.6-.4 0-.4 0-.4.7 0 1 .7 1 .7.6 1 1.6.7 2 .6 0-.4.2-.7.4-.9-1.4-.2-3-.7-3-3.2 0-.7.3-1.3.7-1.7-.1-.2-.3-.9.1-1.8 0 0 .5-.2 1.8.7a6 6 0 0 1 3.2 0c1.3-.9 1.8-.7 1.8-.7.4.9.2 1.6.1 1.8.4.4.7 1 .7 1.7 0 2.5-1.5 3-3 3.2.2.2.4.6.4 1.2v1.8c0 .2.1.4.4.4A6.5 6.5 0 0 0 8 1.5z"/></svg>View on GitHub
+        </a>
+      </div>
+      <p class="fine">Apple Silicon Mac · needs <a href="https://docs.claude.com/en/docs/claude-code/overview" target="_blank" rel="noopener">Claude Code</a> and your own Claude plan</p>
+      <div class="shot hero-shot">
+        <div class="chrome"><i></i><i></i><i></i></div>
+        <img src="img/chat.jpg" alt="Claude Board: a board of chats with one chat open on the right, where Claude fixed a login bug" width="2200" height="1238">
+      </div>
+    </div>
+  </section>
+
+  <!-- not a replacement -->
+  <section class="band">
+    <div class="wrap band-in">
+      <div><b>It sits next to Claude Code, it doesn't replace it.</b>
+        <p>Every card is a real Claude Code session. Start a chat in the terminal, continue it on the board, or the other way round. Changes show up on both sides.</p></div>
+      <div class="pills"><span>Same sessions</span><span>Your own Claude plan</span><span>Data stays on your Mac</span></div>
+    </div>
+  </section>
+
+  <!-- features -->
+  <section id="features" class="wrap section">
+    <h2>Everything you juggle with Claude, in one place</h2>
+    <p class="sub">Turn on only what helps you. Everything else stays plain Claude.</p>
+    <div class="grid">
+      <article><span class="ic">▦</span><h3>A real board</h3><p>Drag chats between Todo, In Progress, Testing and Done. Projects, repos, priorities, branch and merge-request badges.</p></article>
+      <article><span class="ic">✋</span><h3>Know what needs you</h3><p>Cards light up when Claude asks a question or wants approval. Answer right on the card.</p></article>
+      <article><span class="ic">±</span><h3>Review changes</h3><p>See a diff of every file Claude edited in a chat. Keep or undo each one; new files go to the Trash, never lost.</p></article>
+      <article><span class="ic">⚡</span><h3>Auto model</h3><p>Quick questions go to Sonnet with low effort, big tasks to Opus with high effort. Saves your usage without thinking about it.</p></article>
+      <article><span class="ic">⇄</span><h3>Several accounts</h3><p>Switch with one click. When one runs out, a popup offers to continue the same chat on another.</p></article>
+      <article><span class="ic">◔</span><h3>Usage at a glance</h3><p>Your 5-hour and weekly limits for every account, always in view.</p></article>
+      <article><span class="ic">⟳</span><h3>Repeating chats</h3><p>"Every weekday at 9, check the open tickets." Hourly, daily, weekly, in the same chat or a fresh one.</p></article>
+      <article><span class="ic">✦</span><h3>Plain-language summaries</h3><p>One click explains Claude's last reply in easy words: what happened and what you need to do.</p></article>
+      <article><span class="ic">◉</span><h3>Menu bar and notifications</h3><p>See what needs you even with the window closed. A notification when Claude finishes.</p></article>
+      <article><span class="ic">🎙</span><h3>Voice</h3><p>Dictate messages, have replies read aloud, or go hands-free with talk mode.</p></article>
+      <article><span class="ic">✈</span><h3>Tickets in, results out</h3><p>Turn Plane tickets into cards and post Claude's result back as a comment, only when you press the button.</p></article>
+      <article><span class="ic">▢</span><h3>Simulators and a browser</h3><p>Watch and control iOS simulators and Android emulators, and a browser Claude can drive, right on the board.</p></article>
+    </div>
+  </section>
+
+  <!-- dark -->
+  <section class="wrap section split">
+    <div>
+      <h2>Light, dark, and yours</h2>
+      <p class="sub left">Themes, accent colours, resizable panels and a daily sync that writes your stand-up from what Claude actually did.</p>
+    </div>
+    <div class="shot"><div class="chrome"><i></i><i></i><i></i></div><img src="img/dark.jpg" alt="Claude Board in dark mode" loading="lazy" width="2200" height="1238"></div>
+  </section>
+
+  <!-- phone -->
+  <section id="phone" class="phone-sec">
+    <div class="wrap split rev">
+      <div class="phone-frame"><img src="img/phone.jpg" alt="Claude Board on a phone: the In Progress column" loading="lazy" width="780" height="1624"></div>
+      <div>
+        <p class="eyebrow">On your phone</p>
+        <h2>Leave the laptop at home</h2>
+        <p class="sub left">Scan a QR code and your board is on your phone: chat, approve, answer questions and watch simulators. Add it to your Home Screen like an app.</p>
+        <ul class="ticks">
+          <li><b>At home</b> it works over your Wi-Fi, nothing to set up.</li>
+          <li><b>Anywhere else</b> with <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a>: free, two minutes, and your Mac never becomes reachable from the internet.</li>
+          <li><b>Keep this Mac awake</b> while you're out, with one switch.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- install -->
+  <section id="install" class="wrap section">
+    <h2>Install in a minute</h2>
+    <ol class="steps">
+      <li><b>Install Claude Code</b> and sign in once, if you haven't. Claude Board uses it, with your own Claude plan.</li>
+      <li><b><a href="https://github.com/bouchinaseifeddine/claude-board/releases/latest/download/Claude-Board-mac-arm64.zip" data-download>Download Claude Board</a></b>, unzip it and move <i>Claude Board</i> to Applications.</li>
+      <li><b>Open it.</b> It isn't notarised by Apple yet, so the first time macOS says it can't check it. Go to <i>System Settings → Privacy &amp; Security</i>, scroll down and click <i>Open Anyway</i>.</li>
+    </ol>
+    <p class="fine center">Apple Silicon (M1 or newer). Prefer to build it yourself? <a href="https://github.com/bouchinaseifeddine/claude-board#run-it" target="_blank" rel="noopener">Two commands</a>.</p>
+  </section>
+
+  <!-- donate -->
+  <section id="donate" class="donate">
+    <div class="wrap donate-in">
+      <div>
+        <p class="eyebrow">Keep it free</p>
+        <h2>Support Claude Board</h2>
+        <p class="sub left">Claude Board is free and open source, built in evenings and weekends. If it saves you time, a small tip keeps it going: new features, fixes, and one day an Apple-notarised app.</p>
+        <div class="amounts">
+          <a class="amt" data-kofi-link href="#">☕ <b>€3</b><small>a coffee</small></a>
+          <a class="amt" data-kofi-link href="#">🍕 <b>€10</b><small>a pizza slice</small></a>
+          <a class="amt" data-kofi-link href="#">🚀 <b>€25</b><small>a new feature</small></a>
+        </div>
+        <a class="btn primary kofi" data-kofi-link href="#"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5S2 10 2 6a3 3 0 0 1 6-1 3 3 0 0 1 6 1c0 4-6 7.5-6 7.5z"/></svg>Support on Ko-fi</a>
+        <p class="fine">Card, Apple Pay, Google Pay or PayPal through Ko-fi. One-time or monthly. Ko-fi takes no fee on one-time tips.</p>
+        <p class="fine">Not up for paying? A <a href="https://github.com/bouchinaseifeddine/claude-board" target="_blank" rel="noopener">star on GitHub</a> or telling a friend helps too.</p>
+      </div>
+      <div class="kofi-panel" id="kofiPanel">
+        <iframe id="kofiFrame" title="Support Claude Board on Ko-fi" loading="lazy"></iframe>
+        <div class="kofi-wait" id="kofiWait">Tips open on Ko-fi.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- faq -->
+  <section id="faq" class="wrap section faq">
+    <h2>Questions</h2>
+    <details><summary>Is it free?</summary><p>Yes, and open source. You use your own Claude plan through Claude Code, so Claude Board itself costs nothing.</p></details>
+    <details><summary>Does my code or chats leave my Mac?</summary><p>No. Claude Board talks to Claude Code on your Mac. Your board, chats and keys stay there. Keys (for example for Plane) are encrypted with the macOS keychain. The phone connects straight to your Mac, at home or through your own Tailscale network.</p></details>
+    <details><summary>Do I need a Claude subscription?</summary><p>You need Claude Code signed in with a Claude plan or an API key, the same as using Claude Code on its own.</p></details>
+    <details><summary>Windows or Intel Macs?</summary><p>Not yet. It's built for Apple Silicon Macs. It's open source, so contributions are welcome.</p></details>
+    <details><summary>Why does macOS warn me when I open it?</summary><p>Apple charges for notarising apps. Until donations cover it, macOS asks you to confirm once under Privacy &amp; Security. The code is all on GitHub if you'd like to check it or build it yourself.</p></details>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="brand"><img src="img/icon.png" alt="" width="22" height="22">Claude Board</div>
+    <div class="foot-links"><a href="https://github.com/bouchinaseifeddine/claude-board" target="_blank" rel="noopener">GitHub</a><a href="#donate">Support</a><a href="https://github.com/bouchinaseifeddine/claude-board/issues" target="_blank" rel="noopener">Report a problem</a></div>
+    <p class="fine">An independent open-source project. Not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
+  </div>
+</footer>
+
+<script>
+  // ---- your Ko-fi page name: the part after ko-fi.com/ ----
+  const KOFI = 'claudeboard';
+
+  const kofiUrl = 'https://ko-fi.com/' + KOFI;
+  document.querySelectorAll('[data-kofi-link]').forEach((a) => { a.href = kofiUrl; a.target = '_blank'; a.rel = 'noopener'; });
+  // Ko-fi's own donation panel, loaded only when the section comes into view
+  const frame = document.getElementById('kofiFrame');
+  new IntersectionObserver((e, o) => {
+    if (!e[0].isIntersecting) return; o.disconnect();
+    frame.src = kofiUrl + '/?hidefeed=true&widget=true&embed=true&preview=true';
+    frame.onload = () => document.getElementById('kofiWait').remove();
+  }, { rootMargin: '400px' }).observe(frame);
+  // tell Intel/Windows visitors before they download
+  const ua = navigator.userAgent, isMac = /Macintosh/.test(ua) && !/iPhone|iPad/.test(ua);
+  if (!isMac) document.querySelector('.hero .fine').innerHTML = 'For Apple Silicon Macs. Open this page on your Mac to download. The phone app comes from your Mac once it\'s installed.';
+</script>
+</body>
+</html>

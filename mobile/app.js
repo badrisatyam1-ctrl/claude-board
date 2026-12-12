@@ -527,7 +527,8 @@ drawTalk();
 
 // ---------- iPhone widgets ----------
 // one tap hands this board's address to the Claude Board widgets app; a tapped widget comes back here with #open=<card>
-if (/iPhone|iPad/.test(navigator.userAgent)) $('#widgetBtn').hidden = false;
+// the widgets app isn't released yet, so the button stays hidden
+// if (/iPhone|iPad/.test(navigator.userAgent)) $('#widgetBtn').hidden = false;
 $('#widgetBtn').onclick = () => {
   const link = `${location.origin}/m/#t=${encodeURIComponent(TOKEN || '')}`;
   location.href = 'claudeboard://pair?u=' + encodeURIComponent(link);

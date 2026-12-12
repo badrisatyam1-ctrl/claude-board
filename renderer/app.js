@@ -1835,4 +1835,8 @@ $('#sVoiceTest').onclick = () => speak('Hi! This is how Claude Board reads repli
 const _showPane = showPane;
 showPane = function (pane) { _showPane(pane); if (pane === 'plane') drawPlaneSettings(); if (pane === 'voice') drawVoices(); };
 const shellWait = setInterval(() => { if (!B) return; clearInterval(shellWait); drawPlaneSettings(); }, 150);
+
+// ---------- support (donations) ----------
+const SITE = 'https://claude-board.netlify.app';
+$('#supportLink').onclick = () => api.openExternal(SITE + '/#donate');
 }

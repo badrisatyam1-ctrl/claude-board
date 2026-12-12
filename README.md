@@ -6,6 +6,10 @@ A sprint board for your Claude Code chats. A macOS desktop app (Electron) that p
 
 It sits next to Claude Code rather than replacing it: chats are the same sessions you see in Claude Code, and changes sync both ways.
 
+## Download
+
+Get the latest Mac app (Apple Silicon) from [Releases](https://github.com/bouchinaseifeddine/claude-board/releases/latest), or visit the [website](https://claude-board.netlify.app). It isn't notarised by Apple yet: the first time, open it from *System Settings → Privacy & Security → Open Anyway*.
+
 ## Features
 
 - **Board.** Drag cards between columns, with projects, repositories, priorities, branch and merge-request badges, and a list view.
@@ -58,3 +62,15 @@ The app ends up in `dist/mac-arm64/`. Move it to `/Applications`.
 | `usage.mjs` | Usage limits |
 
 Your board, chats and keys stay on your Mac. The board lives in the app's data folder, and API keys (such as Plane's) are encrypted with the macOS keychain.
+
+## Support
+
+Claude Board is free and open source. If it saves you time, you can [buy me a coffee on Ko-fi](https://ko-fi.com/claudeboard) ☕, or star the repo.
+
+## Website
+
+The website lives in `website/` (plain HTML and CSS, no build step) and is deployed by Netlify from this repo (`netlify.toml`). Preview it with `python3 -m http.server --directory website`.
+
+---
+
+An independent open-source project, not affiliated with or endorsed by Anthropic.

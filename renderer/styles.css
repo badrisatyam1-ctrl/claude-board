@@ -673,3 +673,5 @@ body.resizing .resizer.active { pointer-events: auto; }
 #phoneMode { margin-bottom: 10px; }
 #phoneMode:not([hidden]) { display: flex; width: max-content; }
 #phoneScanTitle { display: block; }
+.set-nav .set-support { margin-top: auto; color: #f0502b; font-weight: 600; }
+.set-nav .set-support:hover { background: color-mix(in srgb, #f0502b 10%, transparent); }
