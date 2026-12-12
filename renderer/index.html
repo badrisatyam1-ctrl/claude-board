@@ -129,24 +129,6 @@
 </div>
 
 <!-- new chat -->
-<dialog class="dlg" id="newDlg">
-  <form method="dialog">
-    <h2>New chat</h2>
-    <input class="big" id="nTitle" placeholder="Title" autocomplete="off">
-    <textarea id="nPrompt" rows="6" placeholder="What should Claude do?"></textarea>
-    <div class="dlg-props">
-      <label>Repository<select id="nRepo"></select></label>
-      <label>Status<select id="nCol"></select></label>
-      <label>Priority<select id="nPrio"></select></label>
-    </div>
-    <div class="dlg-actions">
-      <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
-      <span class="spacer"></span>
-      <button class="btn" value="save">Save as card</button>
-      <button class="btn accent" value="start">Start now</button>
-    </div>
-  </form>
-</dialog>
 
 <!-- usage -->
 <dialog class="dlg usage" id="usageDlg">
@@ -187,6 +169,14 @@
     <div class="two">
       <label>Name<input id="pName" placeholder="Move2Pay" required></label>
       <label>Key<input id="pKey" placeholder="M2P" maxlength="5" required></label>
+    </div>
+    <div class="pic-row">
+      <span class="pico xl" id="pPicPrev"></span>
+      <div class="pic-side">
+        <label>Picture <span class="note">optional · shown instead of the key</span></label>
+        <div class="row"><button class="btn" type="button" id="pPic">Choose picture…</button><button class="btn ghost danger-text" type="button" id="pPicClear" hidden>Remove</button></div>
+        <input type="file" id="pPicFile" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
+      </div>
     </div>
     <label>Colour</label><div class="swatches" id="pColors"></div>
     <label>Main folder</label>

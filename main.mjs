@@ -1,7 +1,7 @@
 // Claude Board — main process.
 // Runs Claude Code chats through the Claude Agent SDK with the user's own `claude` CLI and logins.
 import { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, Tray, Menu, nativeImage, Notification, safeStorage, powerSaveBlocker, powerMonitor } from 'electron';
-import { query, listSessions, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk';
+import { query, listSessions, getSessionMessages, renameSession, getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import { pickModel, MODEL_NAMES } from './pick.mjs';
 import { changes as listChanges, touchedFiles, keep as keepFile, undo as undoFile } from './changes.mjs';
 import { nextRun, describe as describeSchedule } from './schedule.mjs';
@@ -213,6 +213,17 @@ const AUTH_ERR = /Failed to authenticate|OAuth session expired|Invalid API key|P
 const LIMIT_ERR = /usage limit reached|(hit|reached) your [\w -]{0,20}limit|limit will reset|out of (extra )?usage|rate_limit_error|exceeded your (current )?quota/i;
 const VERSION_ERR = /does not support this model; version ([\d.]+) or newer is required/i;
 
+// A new chat gets the title Claude Code gives it (written to the session a little after the first reply)
+async function takeClaudeTitle(cardId) {
+  for (const wait of [1500, 5000, 12000, 30000]) {
+    await new Promise((r) => setTimeout(r, wait));
+    const c = cardById(cardId); if (!c?.autoTitle || !c.sessionId) return;
+    const info = await getSessionInfo(c.sessionId).catch(() => null);
+    const t = String(info?.customTitle || '').replace(/\s+/g, ' ').trim();
+    if (t) { patchCard(cardId, { title: t.length > 90 ? t.slice(0, 89) + '…' : t, autoTitle: false }); return; }
+  }
+}
+
 async function startRun(cardId, text, images = [], mode, retried = false) {
   let card = cardById(cardId);
   if (!card) throw new Error('Card not found');
@@ -279,11 +290,12 @@ async function startRun(cardId, text, images = [], mode, retried = false) {
         if (m.type === 'result') {
           run.finishedTurn = true;
           recentDone.set(cardId, Date.now());
-          notifyCard(cardId, run.limit ? 'Stopped: this account is out of usage.' : m.is_error ? 'Claude stopped with an error.' : 'Claude finished. Open it to see the reply.');
+          if (!run.stopping) notifyCard(cardId, run.limit ? 'Stopped: this account is out of usage.' : m.is_error ? 'Claude stopped with an error.' : 'Claude finished. Open it to see the reply.');
           const p = { lastActivity: Date.now() };
-          if (board.settings.autoMove && card.col === 'doing' && projectOf(card).columns.some((c) => c.id === 'testing')) p.col = 'testing';
+          if (board.settings.autoMove && !run.stopping && card.col === 'doing' && projectOf(card).columns.some((c) => c.id === 'testing')) p.col = 'testing';
           patchCard(cardId, p);
-          runState(cardId, null);
+          if (!run.stopping) runState(cardId, null);
+          if (cardById(cardId)?.autoTitle) takeClaudeTitle(cardId);
         }
       }
     } catch (err) {
@@ -522,7 +534,17 @@ function ipc() {
     const top = (k) => [...cards, ...other].filter((x) => x[k]).sort((a, b) => b[k] - a[k]).slice(0, 12);
     return { today: u.today, week: u.week, days: u.days, byModel: u.byModel, topToday: top('today'), topWeek: top('week') };
   });
-  handle('chat:stop', async (cardId) => { const r = runs.get(cardId); if (r) { try { await r.q.interrupt(); } catch {} } return !!r; });
+  // Stop right away: refuse open approvals, ask Claude Code to interrupt, and end the process if it hasn't within 2.5 s
+  handle('chat:stop', async (cardId) => {
+    const r = runs.get(cardId); if (!r || r.stopping) return !!r;
+    r.stopping = true; r.finishedTurn = true;
+    for (const [id, p] of pending) if (p.cardId === cardId) { pending.delete(id); p.resolve({ behavior: 'deny', message: 'Stopped by the user.', interrupt: true }); send('perm:cancel', { id }); }
+    runState(cardId, null);
+    const ok = await Promise.race([r.q.interrupt().then(() => true, () => false), new Promise((res) => setTimeout(() => res(false), 2500))]);
+    if (!ok && runs.get(cardId) === r) { try { r.q.close(); } catch {} }
+    send('chat:event', { cardId, m: { type: 'app_note', message: 'Stopped.' } });
+    return true;
+  });
   handle('perm:respond', ({ id, allow, answers, message }) => {
     const p = pending.get(id); if (!p) return false;
     pending.delete(id);

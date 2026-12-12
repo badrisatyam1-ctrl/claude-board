@@ -796,3 +796,31 @@ body.resizing .resizer.active { pointer-events: auto; }
 .onb-step[data-step="2"] .feat-grid { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 1000px) { .onb-step[data-step="2"] .feat-grid { grid-template-columns: repeat(2, 1fr); } }
 .tk-field input { height: 34px; }
+
+/* empty new chat */
+.new-chat-hint { margin: auto; max-width: 360px; padding: 32px 16px; text-align: center; display: grid; gap: 6px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.new-chat-hint b { color: var(--ink); font-size: 15px; }
+
+/* project badges and pictures */
+.pico { width: 20px; height: 20px; border-radius: 6px; font-size: 8.5px; line-height: 1; padding: 0 1px; overflow: hidden; }
+.pico.img { background-size: cover; background-position: center; background-color: var(--hover); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent); }
+.pico.lg { width: 30px; height: 30px; border-radius: 8px; font-size: 10.5px; }
+.pico.xl { width: 56px; height: 56px; border-radius: 14px; font-size: 16px; }
+.pic-row { display: flex; align-items: center; gap: 14px; padding: 4px 0; }
+.pic-side { display: grid; gap: 6px; flex: 1; }
+.pic-side .row { gap: 8px; }
+
+/* real tool logos on a neutral tile */
+.tk-logo.img { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); padding: 6px; }
+.tk-logo.img svg { width: 100%; height: 100%; display: block; }
+.tk-tools button .tk-logo.img { padding: 4px; }
+
+/* settings rows: controls keep their size and get breathing room */
+.set-row > :first-child { flex: 1; min-width: 0; }
+.set-row > :last-child:not(:first-child) { flex: none; }
+.set-row .seg { padding: 3px; gap: 3px; border-radius: 9px; }
+.set-row .seg button { height: 28px; padding: 0 16px; border-radius: 6px; font-size: 12.5px; }
+.set-row .row { gap: 8px; flex-wrap: nowrap; }
+.set-row .row .btn { white-space: nowrap; }
+.pic-side label { display: flex; gap: 8px; align-items: baseline; margin: 0; }
+.pic-side label .note { font-weight: 400; }

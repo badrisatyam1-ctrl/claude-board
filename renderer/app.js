@@ -84,6 +84,11 @@ function inProject(cwd, proj) {
   if (proj.root && (cwd === proj.root || cwd.startsWith(proj.root + '/'))) return true;
   return !!repoOf(cwd, proj);
 }
+// project badge: its picture if it has one, else the coloured key
+function pico(p, cls = '') {
+  return p.icon ? `<span class="pico img ${cls}" style="background-image:url('${esc(p.icon)}')" aria-hidden="true"></span>`
+    : `<span class="pico ${cls}" style="background:${esc(p.color)}">${esc(p.key.slice(0, 3))}</span>`;
+}
 function newCard(fields) {
   const p = B.projects.find((x) => x.id === fields.projectId) || P();
   p.seq = (p.seq || 0) + 1;
@@ -172,7 +177,7 @@ function renderNav() {
   for (const p of B.projects) {
     const n = B.cards.filter((c) => c.projectId === p.id).length;
     const g = document.createElement('div'); g.className = 'proj' + (expanded.has(p.id) ? ' open' : '');
-    g.innerHTML = `<button class="nav-item${p.id === B.activeProject && !repoFilter ? ' on' : ''}">${ICON.chev}<span class="pico" style="background:${esc(p.color)}">${esc(p.key.slice(0, 3))}</span><span>${esc(p.name)}</span><span class="count">${n}</span></button>`;
+    g.innerHTML = `<button class="nav-item${p.id === B.activeProject && !repoFilter ? ' on' : ''}">${ICON.chev}${pico(p)}<span>${esc(p.name)}</span><span class="count">${n}</span></button>`;
     const btn = g.firstElementChild;
     btn.onclick = (e) => {
       if (e.target.closest('.chev')) { expanded.has(p.id) ? expanded.delete(p.id) : expanded.add(p.id); return renderNav(); }
@@ -201,7 +206,7 @@ function switchProject(pid, repo) {
 }
 function renderHeader() {
   const p = P();
-  $('#crumbIcon').style.background = p.color; $('#crumbIcon').textContent = p.key.slice(0, 3);
+  $('#crumbIcon').outerHTML = pico(p).replace('<span class="pico', '<span id="crumbIcon" class="pico');
   $('#crumbProject').textContent = p.name;
   $('#crumbRepo').textContent = repoFilter ? base(repoFilter) : 'All repositories';
   $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === view));
@@ -454,9 +459,9 @@ function openSessionPreview(s) {
 function fillSelects() {
   const p = P();
   const cols = p.columns.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
-  $('#chatCol').innerHTML = cols; $('#nCol').innerHTML = cols;
+  $('#chatCol').innerHTML = cols;
   const prios = PRIOS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-  $('#chatPrio').innerHTML = prios; $('#nPrio').innerHTML = prios;
+  $('#chatPrio').innerHTML = prios;
 }
 function repoOptions(selected) {
   const p = P();
@@ -470,6 +475,7 @@ function repoOptions(selected) {
 
 async function openChat(cardId) {
   const card = cardById(cardId); if (!card) return;
+  if (openId && openId !== cardId) dropDraft(openId);
   for (const [id] of preview) if (id !== cardId) preview.delete(id);
   api.watchChat(preview.has(cardId) ? { cardId, sessionId: card.sessionId } : {}).catch(() => {});
   setTimeout(drawBusy, 0);
@@ -485,12 +491,14 @@ async function openChat(cardId) {
   box.innerHTML = '';
   if (!history.length) box.innerHTML = card.prompt && !card.sessionId
     ? `<div class="sysline">Not started yet. Press Send to start with this task:</div><div class="msg user">${esc(card.prompt)}</div>`
+    : card.draft ? `<div class="new-chat-hint"><b>New chat in ${esc((B.projects.find((x) => x.id === card.projectId) || P()).name)}</b><span>Choose the repository above if needed, then tell Claude what to do. The chat gets its name from Claude after the first reply.</span></div>`
     : '<div class="sysline">No messages yet. Say hello.</div>';
   for (const m of history) renderMessage(m);
   for (const [id, a] of asks) if (a.cardId === cardId) renderAsk(id, a);
   if (runs[cardId]) showTyping();
   updateComposer(); drawQuick(card); fillBrowserBtn(); initSummary(card); refreshChanges(card);
   box.scrollTop = box.scrollHeight;
+  if (card.draft) $('#input').focus();
   $('#input').focus();
 }
 function fillPeek(card) {
@@ -514,7 +522,7 @@ function fillPeek(card) {
   ].join('');
 }
 function closeChat() {
-  if (openId) preview.delete(openId);
+  if (openId) { preview.delete(openId); dropDraft(openId); }
   api.watchChat({}).catch(() => {}); $('#busyNote')?.remove();
   openId = null; sumState.sid = null; $('#chat').hidden = true; render();
 }
@@ -685,6 +693,11 @@ async function sendMessage(text) {
   if (!text && !attachments.length) return;
   if (busyElsewhere.has(card.id) && !confirm('Claude is still working on this chat in Claude Code. Sending now can split the conversation in two. Send anyway?')) return;
   if (preview.has(card.id)) { card = adopt(card); openId = card.id; fillPeek(card); }
+  if (card.draft) {
+    delete card.draft;
+    if (card.autoTitle) { const first = (text || 'New chat').split('\n').find((l) => l.trim()) || 'New chat'; card.title = first.trim().length > 80 ? first.trim().slice(0, 79) + '…' : first.trim(); }
+    fillPeek(card);
+  }
   if (card.sessionId) answered.add(card.sessionId); $('#quick').hidden = true;
   const imgs = attachments.filter((a) => a.kind === 'image').map(({ type, data }) => ({ type, data }));
   const files = attachments.filter((a) => a.kind === 'file').map((a) => a.path);
@@ -704,7 +717,12 @@ async function startCard(card) { if (openId !== card.id) await openChat(card.id)
 
 $('#composer').onsubmit = (e) => { e.preventDefault(); sendMessage($('#input').value.trim()); };
 $('#input').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!runs[openId]) $('#composer').requestSubmit(); } };
-$('#stop').onclick = () => api.stop(openId);
+$('#stop').onclick = () => {
+  const id = openId; if (!id) return;
+  $('#stop').disabled = true; hideTyping();
+  const t = document.createElement('div'); t.className = 'typing'; t.textContent = 'Stopping…'; append(t);
+  api.stop(id).catch(() => {}).finally(() => { $('#stop').disabled = false; if (openId === id) hideTyping(); });
+};
 $('#chatClose').onclick = closeChat;
 $('#chatFolder').onclick = () => { const c = cardById(openId); if (c) api.openFolder(c.cwd); };
 $('#chatMenu').onclick = (e) => { const c = cardById(openId); if (c) { const r = e.currentTarget.getBoundingClientRect(); cardMenu(Object.assign(e, {}), c); const m = $('.menu'); if (m) { m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = r.bottom + 4 + 'px'; } } };
@@ -720,7 +738,7 @@ $('#chatRepo').onchange = async () => {
 };
 $('#chatTitle').ondblclick = () => editInline($('#chatTitle'), (v) => {
   let c = cardById(openId); if (!c || !v) { $('#chatTitle').textContent = c?.title || ''; return; }
-  c = adopt(c); openId = c.id; c.title = v; persist(); render(); if (c.sessionId) api.rename(c.sessionId, v);
+  c = adopt(c); openId = c.id; c.title = v; c.autoTitle = false; persist(); render(); if (c.sessionId) api.rename(c.sessionId, v);
 });
 $('#messages').onclick = (e) => { const a = e.target.closest('a[data-ext]'); if (a) { e.preventDefault(); api.openExternal(a.href); } };
 
@@ -1005,45 +1023,37 @@ for (const [id, k] of [['#dWhich', 'which'], ['#dScope', 'scope'], ['#dLang', 'l
   daily[k] = b.dataset.v; if (k === 'lang') { B.settings.dailyLang = b.dataset.v; persist(); } drawDailyOpts(); runDaily();
 }));
 
-// ---------- new chat ----------
+// ---------- new chat: opens an empty chat straight away; Claude names it after the first reply ----------
 function openNew(col) {
-  fillSelects();
-  $('#nRepo').innerHTML = repoOptions(repoFilter);
-  $('#nRepo').value = repoFilter || P().repos[0]?.path || P().root || '__pick';
-  $('#nCol').value = col || P().columns[0].id; $('#nPrio').value = 'none';
-  $('#nTitle').value = ''; $('#nPrompt').value = '';
-  $('#newDlg').showModal(); $('#nTitle').focus();
+  const p = P(), cwd = repoFilter || p.repos[0]?.path || p.root || '';
+  let card = B.cards.find((c) => c.draft && c.projectId === p.id && !c.sessionId);
+  if (!card) { card = newCard({ title: 'New chat', cwd, col: col || p.columns[0].id, draft: true, autoTitle: true }); B.cards.push(card); }
+  else { if (col) card.col = col; card.cwd = cwd; }
+  persist(); openChat(card.id);
 }
-$('#nRepo').onchange = async () => {
-  if ($('#nRepo').value !== '__pick') return;
-  const p = await api.pickFolder();
-  if (!p) { $('#nRepo').selectedIndex = 0; return; }
-  $('#nRepo').insertAdjacentHTML('afterbegin', `<option value="${esc(p)}">${esc(base(p))}</option>`); $('#nRepo').value = p;
-};
-$('#newDlg').onclose = () => {
-  const how = $('#newDlg').returnValue; if (how !== 'save' && how !== 'start') return;
-  const prompt = $('#nPrompt').value.trim(); const title = $('#nTitle').value.trim() || prompt.split('\n')[0].slice(0, 80);
-  if (!title && !prompt) return toast('Give the chat a title or a task.');
-  const cwd = $('#nRepo').value === '__pick' ? '' : $('#nRepo').value;
-  const card = newCard({ title: title || 'New chat', prompt, cwd, col: $('#nCol').value, priority: $('#nPrio').value });
-  if (how === 'start' && card.col === P().columns[0].id && P().columns.some((c) => c.id === 'doing')) card.col = 'doing';
-  B.cards.push(card); persist(); render();
-  if (how === 'start') { if (prompt) startCard(card); else openChat(card.id); }
-};
+// an empty new chat you close without writing anything is thrown away
+function dropDraft(id) {
+  const c = cardById(id); if (!c?.draft || c.sessionId || runs[id]) return false;
+  const p = B.projects.find((x) => x.id === c.projectId);
+  if (p && c.key === `${p.key}-${p.seq}`) p.seq--; // give its number back
+  B.cards = B.cards.filter((x) => x.id !== id); persist(); return true;
+}
 
 // ---------- projects ----------
-let editing = null, draftRepos = [], draftColor = PCOLORS[0];
+let editing = null, draftRepos = [], draftColor = PCOLORS[0], draftIcon = null;
 function openProject(p) {
   editing = p || null;
   $('#projHeading').textContent = p ? 'Edit project' : 'New project';
   $('#pName').value = p?.name || ''; $('#pKey').value = p?.key || ''; $('#pRoot').value = p?.root || '';
-  draftRepos = (p?.repos || []).map((r) => ({ ...r })); draftColor = p?.color || PCOLORS[B.projects.length % PCOLORS.length];
+  draftRepos = (p?.repos || []).map((r) => ({ ...r })); draftColor = p?.color || PCOLORS[B.projects.length % PCOLORS.length]; draftIcon = p?.icon || null;
   $('#pDelete').hidden = !p || B.projects.length < 2;
   drawProjDraft(); $('#projDlg').showModal(); $('#pName').focus();
 }
 function drawProjDraft() {
   $('#pColors').innerHTML = PCOLORS.map((c) => `<button type="button" class="swatch${c === draftColor ? ' on' : ''}" style="background:${c}" data-c="${c}" aria-label="Colour ${c}"></button>`).join('');
   $$('#pColors .swatch').forEach((b) => (b.onclick = () => { draftColor = b.dataset.c; drawProjDraft(); }));
+  $('#pPicPrev').outerHTML = pico({ icon: draftIcon, color: draftColor, key: $('#pKey').value || $('#pName').value.slice(0, 3).toUpperCase() || '?' }, 'xl').replace('<span class="pico', '<span id="pPicPrev" class="pico');
+  $('#pPicClear').hidden = !draftIcon; $('#pPic').textContent = draftIcon ? 'Change picture…' : 'Choose picture…';
   $('#pRepos').innerHTML = '';
   draftRepos.forEach((r, i) => {
     const row = document.createElement('div'); row.className = 'repo-row';
@@ -1076,15 +1086,29 @@ $('#projDlg').onclose = () => {
   if ($('#projDlg').returnValue !== 'save') return;
   const name = $('#pName').value.trim(), key = $('#pKey').value.trim() || name.slice(0, 3).toUpperCase();
   if (!name) return;
-  if (editing) Object.assign(editing, { name, key, color: draftColor, root: $('#pRoot').value, repos: draftRepos });
+  if (editing) Object.assign(editing, { name, key, color: draftColor, icon: draftIcon || undefined, root: $('#pRoot').value, repos: draftRepos });
   else {
-    const p = { id: 'p_' + Math.random().toString(36).slice(2, 10), name, key, color: draftColor, root: $('#pRoot').value, repos: draftRepos, seq: 0,
+    const p = { id: 'p_' + Math.random().toString(36).slice(2, 10), name, key, color: draftColor, icon: draftIcon || undefined, root: $('#pRoot').value, repos: draftRepos, seq: 0,
       columns: [{ id: 'todo', name: 'Todo' }, { id: 'doing', name: 'In Progress' }, { id: 'testing', name: 'Testing' }, { id: 'done', name: 'Done' }] };
     B.projects.push(p); B.activeProject = p.id; expanded.add(p.id); repoFilter = null; closeChat();
   }
   $('#pKey').dataset.touched = '';
   persist(); render(); drawSettings();
 };
+// project picture: any image, cropped to a square and shrunk to 128 px so the board file stays small
+$('#pPic').onclick = () => $('#pPicFile').click();
+$('#pPicClear').onclick = () => { draftIcon = null; drawProjDraft(); };
+$('#pPicFile').onchange = async (e) => {
+  const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f);
+    const side = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = c.height = 128;
+    c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 128, 128);
+    draftIcon = c.toDataURL('image/png'); drawProjDraft();
+  } catch { toast('That file could not be read as an image.'); }
+};
+$('#pName').addEventListener('input', () => { if (!draftIcon) drawProjDraft(); });
+$('#pKey').addEventListener('input', () => { if (!draftIcon) drawProjDraft(); });
 $('#addProject').onclick = () => openProject(null);
 $('#addProject2').onclick = () => openProject(null);
 
@@ -1169,7 +1193,7 @@ function drawSettings() {
   const ps = $('#projSettings'); ps.innerHTML = '';
   for (const p of B.projects) {
     const d = document.createElement('div'); d.className = 'acct-card';
-    d.innerHTML = `<span class="pico" style="background:${esc(p.color)};width:28px;height:28px;font-size:10px">${esc(p.key.slice(0, 3))}</span><span class="who"><b>${esc(p.name)}</b><small>${p.repos.length} repositor${p.repos.length === 1 ? 'y' : 'ies'} · ${esc((p.root || 'no main folder').replace(/^\/Users\/[^/]+/, '~'))}</small></span>`;
+    d.innerHTML = `${pico(p, 'lg')}<span class="who"><b>${esc(p.name)}</b><small>${p.repos.length} repositor${p.repos.length === 1 ? 'y' : 'ies'} · ${esc((p.root || 'no main folder').replace(/^\/Users\/[^/]+/, '~'))}</small></span>`;
     const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Edit'; b.onclick = () => openProject(p); d.append(b);
     ps.append(d);
   }
@@ -1551,7 +1575,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight' && !e.target.closest('input')) tourGo(tour.step + 1);
   if (e.key === 'ArrowLeft' && !e.target.closest('input')) tourGo(tour.step - 1, true);
 }, true);
-const tourWait = setInterval(() => { if (!B) return; clearInterval(tourWait); drawDailyNudge(); if (!B.settings.onboarded) openTour(); }, 120);
+const tourWait = setInterval(() => { if (!B) return; clearInterval(tourWait); { const n = B.cards.length; B.cards = B.cards.filter((c) => !(c.draft && !c.sessionId)); if (B.cards.length !== n) { persist(); render(); } } drawDailyNudge(); if (!B.settings.onboarded) openTour(); }, 120);
 
 // ---------- out of limit: one-click switch to another account ----------
 const limitSeen = new Set();
@@ -1701,7 +1725,15 @@ var pl = { tools: [], tool: null, projects: [], issues: [], picked: new Set(), w
 function ticketOf(c) { return c?.ticket || (c?.plane ? { provider: 'plane', project: { id: c.plane.projectId }, issueId: c.plane.issueId, ident: c.plane.ident, link: c.plane.link } : null); }
 const TOOL_NAMES = { plane: 'Plane', linear: 'Linear', jira: 'Jira', github: 'GitHub', gitlab: 'GitLab' };
 function toolName(id) { return pl?.tools?.find((t) => t.id === id)?.name || TOOL_NAMES[id] || 'the ticket'; }
-const badge = (t) => `<span class="tk-logo" style="--c:${esc(t.color)}">${esc(t.short)}</span>`;
+// the tools' own marks, drawn as SVG so nothing is downloaded at runtime
+const TOOL_LOGOS = {
+  plane: '<svg viewBox="0 0 24 24"><path fill="#3f76ff" d="M3 3h9v9H3z"/><path fill="#3f76ff" opacity=".75" d="M7.5 7.5h9v9h-9z"/><path fill="#3f76ff" opacity=".5" d="M12 12h9v9h-9z"/></svg>',
+  linear: '<svg viewBox="0 0 24 24"><path fill="#5e6ad2" d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg>',
+  jira: '<svg viewBox="0 0 24 24"><path fill="#0c66e4" d="M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z"/></svg>',
+  github: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>',
+  gitlab: '<svg viewBox="0 0 24 24"><path fill="#e24329" d="m23.6 9.593-.034-.086L20.3.98a.851.851 0 0 0-.336-.405.875.875 0 0 0-1 .054.875.875 0 0 0-.29.44l-2.205 6.748H7.538L5.332 1.07a.857.857 0 0 0-.29-.441.875.875 0 0 0-1-.054.859.859 0 0 0-.336.405L.433 9.502l-.032.086a6.066 6.066 0 0 0 2.012 7.01l.011.009.03.021 4.976 3.727 2.462 1.863 1.5 1.132a1.009 1.009 0 0 0 1.22 0l1.499-1.132 2.462-1.863 5.006-3.749.012-.01a6.068 6.068 0 0 0 2.01-7.003z"/><path fill="#fc6d26" d="m23.6 9.593-.034-.086a11.04 11.04 0 0 0-4.4 1.978l-7.17 5.42 4.566 3.45 5.006-3.749.012-.01a6.068 6.068 0 0 0 2.02-7.003z"/><path fill="#fca326" d="m7.428 20.356 2.462 1.863 1.5 1.132a1.009 1.009 0 0 0 1.22 0l1.499-1.132 2.462-1.863s-2.13-1.608-4.567-3.45z"/><path fill="#fc6d26" d="M4.829 11.485a11.017 11.017 0 0 0-4.396-1.983l-.032.086a6.066 6.066 0 0 0 2.012 7.01l.011.009.03.021 4.976 3.727 4.567-3.45z"/></svg>',
+};
+const badge = (t) => TOOL_LOGOS[t.id] ? `<span class="tk-logo img" aria-hidden="true">${TOOL_LOGOS[t.id]}</span>` : `<span class="tk-logo" style="--c:${esc(t.color)}">${esc(t.short)}</span>`;
 async function drawPlaneSettings() {
   pl.tools = await api.ticketProviders().catch(() => []);
   $('#planeBtn').hidden = !pl.tools.some((t) => t.connected);
@@ -1904,7 +1936,7 @@ function coachPicks() {
 function coachSteps(p) {
   const st = [
     { el: '#board', title: 'This is your board', text: 'Every card is one Claude Code chat. The columns show where each one stands: To Do, In Progress, Testing and Done. Drag a card to move it, click it to open the chat.', vis: 'auto' },
-    { el: '#newChat', title: 'Start a chat', text: 'Pick a project and repo, describe the task, and Claude starts working. The new card appears on the board right away.' },
+    { el: '#newChat', title: 'Start a chat', text: 'Opens a new chat right away. Tell Claude what to do; the card appears on the board and gets its name from Claude after the first reply.' },
     { el: '#toggleTray', title: 'Chats you already have', text: 'Chats you started in the terminal or the Claude app are listed here. Drag one onto the board to keep track of it. Nothing to migrate.' },
   ];
   if (p.autoMove) st.push({ el: '#board', title: 'Cards move themselves', text: 'When Claude starts working, the card jumps to In Progress; when it finishes, to Testing. A card that needs your answer or approval lights up so you see it straight away.', vis: 'auto' });
