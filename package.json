@@ -1,6 +1,6 @@
 {
   "name": "claude-board",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A sprint board for your Claude Code chats",
   "main": "main.mjs",
   "scripts": {
