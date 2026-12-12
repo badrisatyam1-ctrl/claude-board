@@ -21,6 +21,7 @@ import { question as cardQuestion, gitStatus } from './insight.mjs';
 import { windowFor, gather as gatherDay, prompt as dailyPrompt } from './daily.mjs';
 import { startSync, setWatched, busyCards } from './sync.mjs';
 import { planLimits, tokenUsage } from './usage.mjs';
+import { check as checkUpdate, install as installUpdate, REPO } from './updater.mjs';
 import { setBrowserHooks, startBridge, bridgeEnv, listBrowsers, browserFrame, browserInput, closeBrowser } from './browser.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -450,6 +451,26 @@ function ipc() {
     const s = schedule?.every ? { ...schedule, next: nextRun(schedule) } : null;
     patchCard(cardId, { schedule: s }); return s;
   });
+  // ---------- updates ----------
+  handle('update:status', () => ({ ...(updateInfo || {}), current: appVersion(), auto: board.settings.autoUpdate !== false, checkedAt: board.settings.lastUpdateCheck || null, busy: updating, working: statusSnapshot().working.length, repo: REPO }));
+  handle('update:check', () => updateCheck(true));
+  handle('update:auto', (on) => { board.settings.autoUpdate = !!on; saveBoard(false); return true; });
+  handle('update:install', async () => {
+    if (updating) return { busy: true };
+    if (!updateInfo?.available) await updateCheck(true);
+    if (!updateInfo?.available) return { none: true };
+    if (!app.isPackaged && !(process.env.CB_UPDATE_URL && process.env.CB_UPDATE_TARGET)) throw new Error('Updates only work in the installed app.');
+    updating = true;
+    try {
+      const res = await installUpdate(updateInfo, {
+        workDir: path.join(app.getPath('userData'), 'update'),
+        onProgress: (p) => send('update:progress', p),
+        relaunchArgs: process.argv.slice(app.isPackaged ? 1 : 2),
+      });
+      setTimeout(() => app.quit(), 900);
+      return res;
+    } catch (e) { updating = false; send('update:progress', { phase: 'error', message: e.message }); throw e; }
+  });
   handle('widget:status', async () => { if (!lastLimits) { try { await handlers['usage:limits']({}); } catch {} } return statusSnapshot(); });
   handle('shell:status', () => ({ menuBar: !!tray, notify: Notification.isSupported() }));
 
@@ -621,6 +642,7 @@ function trayRefresh() {
     if (u) items.push({ label: `${u.account}: 5-hour ${u.five ?? '–'}${u.five != null ? '%' : ''} · week ${u.week ?? '–'}${u.week != null ? '%' : ''}`, enabled: false });
     if (sched) items.push({ label: `Next repeat: ${sched.key} · ${new Date(sched.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`, enabled: false });
     if (u || sched) items.push({ type: 'separator' });
+    if (updateInfo?.available) items.push({ label: `Update to version ${updateInfo.latest}…`, click: () => showWindow({ cmd: 'update' }) }, { type: 'separator' });
     items.push({ label: 'Open Claude Board', click: () => showWindow() }, { label: 'New chat…', click: () => showWindow({ cmd: 'new' }) }, { type: 'separator' }, { label: 'Quit Claude Board', click: () => app.quit() });
     tray.setContextMenu(Menu.buildFromTemplate(items));
     if (process.env.CB_DEBUG) console.log('[tray]', JSON.stringify(items.map((i) => i.label || '—')));
@@ -628,6 +650,25 @@ function trayRefresh() {
     tray.setToolTip(needs.size ? `Claude Board · ${needs.size} chat${needs.size === 1 ? '' : 's'} need you` : working.length ? `Claude Board · ${working.length} working` : 'Claude Board');
   }, 300);
 }
+
+// ---------- updates from GitHub releases ----------
+let updateInfo = null, updating = false;
+const appVersion = () => (process.env.CB_UPDATE_URL && process.env.CB_FAKE_VERSION) || app.getVersion();
+async function updateCheck(manual) {
+  try {
+    updateInfo = await checkUpdate(appVersion());
+    board.settings.lastUpdateCheck = Date.now(); saveBoard(false);
+    send('update:state', { ...updateInfo, current: appVersion() });
+    trayRefresh();
+    if (updateInfo.available && !manual && board.settings.updateNotified !== updateInfo.latest && Notification.isSupported()) {
+      board.settings.updateNotified = updateInfo.latest; saveBoard(false);
+      const n = new Notification({ title: `Claude Board ${updateInfo.latest} is available`, body: 'Click to see what\'s new and install it.' });
+      n.on('click', () => showWindow({ cmd: 'update' })); n.show();
+    }
+    return { ...updateInfo, current: appVersion() };
+  } catch (e) { if (manual) throw new Error(`Couldn't check for updates: ${e.message}`); return null; }
+}
+function autoUpdateCheck() { if (board.settings.autoUpdate !== false) updateCheck(false); }
 
 // what needs you / is working / just finished: shared by the menu bar and the iPhone widgets
 function statusSnapshot() {
@@ -736,6 +777,7 @@ app.whenReady().then(async () => {
   applyShell();
   setTimeout(scheduleTick, 8000); setInterval(scheduleTick, 30000);
   setInterval(trayRefresh, 30000);
+  setTimeout(autoUpdateCheck, 15000); setInterval(autoUpdateCheck, 6 * 3600e3);
   app.on('activate', () => { if (!win || win.isDestroyed()) createWindow(); else win.show(); }); // Claude's hidden browser pages are windows too
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

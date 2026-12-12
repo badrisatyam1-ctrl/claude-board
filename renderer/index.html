@@ -49,6 +49,7 @@
       </div>
       <div class="bar-right">
         <label class="search"><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input id="search" placeholder="Search  ⌘F" spellcheck="false"></label>
+        <button class="btn upd-btn" id="updateBtn" hidden title="A new version of Claude Board is ready"><span class="upd-dot"></span>Update</button>
         <button class="btn" id="dailyBtn" title="Write my daily sync update"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>Daily sync</button>
         <button class="btn" id="toggleTray" title="Show or hide your chats list"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>Chats</button>
         <button class="btn" id="planeBtn" hidden title="Start chats from Plane tickets"><svg class="i" viewBox="0 0 16 16"><path d="M2 9.5 14 3l-3 11-3.2-3.8L2 9.5z"/></svg>From Plane</button>
@@ -218,6 +219,7 @@
       <button data-pane="phone">Phone access</button>
       <button data-pane="plane">Plane</button>
       <button data-pane="voice">Voice</button>
+      <button data-pane="updates">Updates</button>
       <button class="set-support" type="button" id="supportLink" title="Claude Board is free and open source">♥ Support Claude Board</button>
     </div>
     <div class="set-body">
@@ -234,7 +236,7 @@
         <div class="set-row"><div><b>Menu bar icon</b><p>Shows how many chats need you, what's working and what finished, even with the window closed.</p></div><label class="switch"><input type="checkbox" id="sMenuBar"><span></span></label></div>
         <div class="set-row"><div><b>Hide the Dock icon</b><p>Live only in the menu bar.</p></div><label class="switch"><input type="checkbox" id="sHideDock"><span></span></label></div>
         <div class="set-row"><div><b>Notifications</b><p>When Claude finishes or needs you and Claude Board isn't in front.</p></div><label class="switch"><input type="checkbox" id="sNotify"><span></span></label></div>
-        <div class="set-row"><div><b>Welcome tour</b><p>See the introduction again or reset to the recommended setup.</p></div><button class="btn" type="button" id="sTour">Show welcome tour</button></div>
+        <div class="set-row"><div><b>Welcome and tour</b><p>Replay the guided tour of your features, or see the welcome screens again to pick features.</p></div><div class="row"><button class="btn" type="button" id="sTour">Welcome screens</button><button class="btn accent" type="button" id="sCoach">Take the tour</button></div></div>
       </section>
       <section data-pane="appearance" hidden>
         <h3>Appearance</h3>
@@ -296,6 +298,13 @@
           <select id="sVoice"></select></div>
         <div class="set-row"><div><b>Speaking speed</b></div><input type="range" id="sRate" min="0.7" max="1.6" step="0.05"></div>
         <div class="row end"><button class="btn" type="button" id="sVoiceTest">Test voice</button></div>
+      </section>
+      <section data-pane="updates" hidden>
+        <h3>Updates</h3>
+        <p class="lead">New versions come straight from Claude Board's GitHub releases. Installing one takes about a minute and keeps all your chats, cards and settings.</p>
+        <div class="upd-card"><svg viewBox="0 0 512 512" aria-hidden="true"><use href="#cbLogo"/></svg><div><b>Claude Board <span id="updVer"></span></b><p class="note" id="updState">Checking…</p></div><span class="spacer"></span><button class="btn" type="button" id="updCheck">Check now</button><button class="btn accent" type="button" id="updOpen" hidden>Install update</button></div>
+        <div class="set-row"><div><b>Check for updates automatically</b><p>Every few hours. We tell you when there's something new; nothing installs without your click.</p></div><label class="switch"><input type="checkbox" id="sAutoUpdate"><span></span></label></div>
+        <div class="set-row"><div><b>Release notes and source code</b><p>Every version, with what changed.</p></div><button class="btn" type="button" id="updReleases">Open on GitHub</button></div>
       </section>
     </div>
     <button class="icon-btn close-x" id="setClose" aria-label="Close settings"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
@@ -382,6 +391,12 @@
       <label class="feat" data-f="usage"><div class="fv fv-acct"><span class="a1">A</span><span class="a2">B</span><span class="meter"><i></i></span></div>
         <div class="ft"><b>Switch accounts, watch limits</b><p>Use more than one Claude account and switch in one click. We warn you before a limit and say which account still has room.</p></div>
         <span class="switch"><input type="checkbox" id="ofUsage"><span></span></span></label>
+      <label class="feat" data-f="model"><div class="fv fv-model"><i></i><i></i><i></i><b>Sonnet</b><b>Opus</b></div>
+        <div class="ft"><b>Auto model</b><p>We pick the model and effort for each message: Sonnet for quick questions, Opus for big changes. Saves your limits.</p></div>
+        <span class="switch"><input type="checkbox" id="ofModel"><span></span></span></label>
+      <label class="feat" data-f="menubar"><div class="fv fv-bell"><span class="mb"></span><span class="bell"></span><span class="note1"></span></div>
+        <div class="ft"><b>Menu bar and notifications</b><p>See what needs you from the menu bar, and get a notification when Claude finishes, even with the window closed.</p></div>
+        <span class="switch"><input type="checkbox" id="ofMenuBar"><span></span></span></label>
     </div>
     <div class="onb-actions"><button class="obtn" data-back type="button">Back</button><button class="obtn ghost" id="onbRec" type="button">★ Use recommended</button><button class="obtn primary" data-next type="button">Continue</button></div>
   </section>
@@ -399,7 +414,7 @@
     <p class="onb-p" id="onbSummary"></p>
     <div class="onb-phone" id="onbPhone" hidden><img id="onbQr" alt="QR code for your phone"><p class="onb-p sm">Scan this with your phone's camera, then Share → Add to Home Screen.</p></div>
     <p class="onb-p sm">You can change any of this later in <b>Settings → Features</b>.</p>
-    <div class="onb-actions"><button class="obtn" data-back type="button">Back</button><button class="obtn primary" id="onbFinish" type="button">Open my board</button></div>
+    <div class="onb-actions"><button class="obtn" data-back type="button">Back</button><button class="obtn ghost" id="onbFinish" type="button">Skip the tour</button><button class="obtn primary" id="onbTour" type="button">Show me how it works</button></div>
   </section>
 </div>
 
@@ -442,6 +457,27 @@
   <p class="note" id="scNext"></p>
   <div class="row end"><button class="btn" type="button" id="scCancel">Cancel</button><button class="btn accent" type="button" id="scSave">Save</button></div>
 </dialog>
+
+<dialog class="dlg upd-dlg" id="updDlg">
+  <div class="upd-hero"><svg viewBox="0 0 512 512" aria-hidden="true"><use href="#cbLogo"/></svg><span class="upd-arrow">↑</span></div>
+  <h3 id="udTitle">A new version is ready</h3>
+  <p class="note" id="udSub"></p>
+  <div class="upd-notes" id="udNotes"></div>
+  <p class="upd-warn" id="udWarn" hidden></p>
+  <div class="upd-prog" id="udProg" hidden><div class="bar"><i id="udBar"></i></div><span class="note" id="udProgText"></span></div>
+  <div class="row end"><button class="btn ghost" type="button" id="udPage">What's new on GitHub</button><span class="spacer"></span><button class="btn" type="button" id="udLater">Later</button><button class="btn accent" type="button" id="udInstall">Install and restart</button></div>
+</dialog>
+
+<div class="coach" id="coach" hidden>
+  <div class="coach-hole" id="coachHole"></div>
+  <div class="coach-card" id="coachCard" role="dialog" aria-live="polite">
+    <div class="coach-vis" id="coachVis"></div>
+    <div class="coach-step" id="coachStep"></div>
+    <h3 id="coachTitle"></h3>
+    <p id="coachText"></p>
+    <div class="coach-foot"><button class="coach-skip" type="button" id="coachSkip">End tour</button><span class="spacer"></span><button class="btn" type="button" id="coachBack">Back</button><button class="btn accent" type="button" id="coachNext">Next</button></div>
+  </div>
+</div>
 
 <div class="toast" id="toast" hidden></div>
 <script src="app.js"></script>

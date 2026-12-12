@@ -1153,6 +1153,7 @@ function showPane(pane) {
   $$('.set-body section').forEach((s) => (s.hidden = s.dataset.pane !== pane));
   if (pane === 'accounts') refreshAccounts();
   if (pane === 'phone') drawPhone();
+  if (pane === 'updates') api.updateStatus().then(drawUpdate);
   if (pane === 'voice') api.voiceStatus().then((s) => { $('#voiceState').textContent = s.bin && s.model ? 'Voice is ready. Click the microphone in any chat.' : 'Voice is not set up: whisper.cpp or its model is missing.'; });
 }
 function drawSettings() {
@@ -1476,14 +1477,14 @@ function drawDailyNudge() {
 setInterval(drawDailyNudge, 10 * 60000);
 
 // ---------- welcome tour ----------
-const REC = { summary: true, autoMove: true, dailyReminder: true, browser: true, usageWarn: true, phone: false };
-const FEAT = [['summary', '#ofSummary'], ['autoMove', '#ofAuto'], ['dailyReminder', '#ofDaily'], ['browser', '#ofBrowser'], ['phone', '#ofPhone'], ['usageWarn', '#ofUsage']];
+const REC = { summary: true, autoMove: true, dailyReminder: true, browser: true, usageWarn: true, autoModel: true, menuBar: true, phone: false };
+const FEAT = [['summary', '#ofSummary'], ['autoMove', '#ofAuto'], ['dailyReminder', '#ofDaily'], ['browser', '#ofBrowser'], ['phone', '#ofPhone'], ['usageWarn', '#ofUsage'], ['autoModel', '#ofModel'], ['menuBar', '#ofMenuBar']];
 const tour = { step: 0, pick: null, phoneWas: false };
 async function openTour() {
   const s = B.settings;
   let ph = { enabled: false }; try { ph = await api.remoteStatus(); } catch {}
   tour.phoneWas = !!ph.enabled;
-  tour.pick = { summary: (s.summary || 'auto') !== 'off', autoMove: s.autoMove !== false, dailyReminder: s.dailyReminder !== false, browser: s.browser !== false, usageWarn: s.usageWarn !== false, phone: tour.phoneWas };
+  tour.pick = { summary: (s.summary || 'auto') !== 'off', autoMove: s.autoMove !== false, dailyReminder: s.dailyReminder !== false, browser: s.browser !== false, usageWarn: s.usageWarn !== false, autoModel: (s.model || 'auto') === 'auto', menuBar: s.menuBar !== false && s.notify !== false, phone: tour.phoneWas };
   $('#onbDots').innerHTML = $$('.onb-step').map(() => '<i></i>').join('');
   const o = $('#onb'); o.classList.remove('leaving'); o.hidden = false;
   drawPicks(); tourGo(0);
@@ -1516,8 +1517,10 @@ async function applyTour() {
   const p = tour.pick, s = B.settings;
   s.summary = p.summary ? 'tap' : 'off';
   s.autoMove = p.autoMove; s.dailyReminder = p.dailyReminder; s.browser = p.browser; s.usageWarn = p.usageWarn;
+  s.model = p.autoModel ? 'auto' : (!s.model || s.model === 'auto' ? 'default' : s.model);
+  s.menuBar = p.menuBar; s.notify = p.menuBar;
   persist(); drawDailyNudge();
-  const on = [p.summary && 'the ✦ Summary button', p.autoMove && 'cards that move themselves', p.dailyReminder && 'the daily sync reminder', p.browser && "Claude's browser", p.phone && 'your phone', p.usageWarn && 'usage warnings'].filter(Boolean);
+  const on = [p.summary && 'the ✦ Summary button', p.autoMove && 'cards that move themselves', p.dailyReminder && 'the daily sync reminder', p.browser && "Claude's browser", p.phone && 'your phone', p.usageWarn && 'usage warnings', p.autoModel && 'auto model', p.menuBar && 'the menu bar and notifications'].filter(Boolean);
   $('#onbSummary').textContent = on.length ? `Turned on: ${on.join(', ').replace(/, ([^,]*)$/, ' and $1')}.` : 'Everything extra is off. Claude Board is just your board now.';
   $('#onbPhone').hidden = true;
   if (p.phone !== tour.phoneWas || p.phone) {
@@ -1540,7 +1543,8 @@ $('#onbRec').onclick = () => {
   toast('Recommended setup selected. Phone access is up to you: it needs the same Wi-Fi.');
 };
 $('#onbSkip').onclick = async () => { tour.pick = { ...REC, phone: tour.phoneWas }; await applyTour(); closeTour(); };
-$('#onbFinish').onclick = () => closeTour();
+$('#onbFinish').onclick = () => { closeTour(); toast('You can take the tour any time from Settings → Features.', 4500); };
+$('#onbTour').onclick = () => { const pick = { ...tour.pick }; closeTour(() => startCoach(pick)); };
 $('#onbAddAcct').onclick = async () => { await applyTour(); closeTour(() => { openSettings('accounts'); setTimeout(() => $('#newAcctName').focus(), 50); }); };
 addEventListener('keydown', (e) => {
   if ($('#onb').hidden) return;
@@ -1600,7 +1604,7 @@ $('#sModel').onchange = () => { B.settings.model = $('#sModel').value; persist()
 $('#sMenuBar').onchange = () => { B.settings.menuBar = $('#sMenuBar').checked; if (!B.settings.menuBar) B.settings.hideDock = false; persist(); drawSettings(); };
 $('#sHideDock').onchange = () => { B.settings.hideDock = $('#sHideDock').checked; if (B.settings.hideDock) B.settings.menuBar = true; persist(); drawSettings(); };
 $('#sNotify').onchange = () => { B.settings.notify = $('#sNotify').checked; persist(); };
-api.onShell(({ cmd, cardId }) => { if (cmd === 'open' && cardById(cardId)) openChat(cardId); if (cmd === 'new') openNew(); });
+api.onShell(({ cmd, cardId }) => { if (cmd === 'open' && cardById(cardId)) openChat(cardId); if (cmd === 'new') openNew(); if (cmd === 'update') openUpdate(); });
 
 // ---------- review what Claude changed ----------
 const chg = { list: [], sel: null, cardId: null };
@@ -1839,4 +1843,142 @@ const shellWait = setInterval(() => { if (!B) return; clearInterval(shellWait); 
 // ---------- support (donations) ----------
 const SITE = 'https://claude-board.netlify.app';
 $('#supportLink').onclick = () => api.openExternal(SITE + '/#donate');
+
+// ---------- guided tour: shows the features the user picked, on the real board ----------
+const coach = { steps: [], i: 0 };
+function coachVis(f) { const v = $(`.feat[data-f="${f}"] .fv`); return v ? v.cloneNode(true) : null; }
+function coachPicks() {
+  const s = B.settings;
+  return { summary: (s.summary || 'auto') !== 'off', autoMove: s.autoMove !== false, dailyReminder: s.dailyReminder !== false, browser: s.browser !== false,
+    usageWarn: s.usageWarn !== false, autoModel: (s.model || 'auto') === 'auto', menuBar: s.menuBar !== false && s.notify !== false, phone: !!s.remote?.enabled };
+}
+function coachSteps(p) {
+  const st = [
+    { el: '#board', title: 'This is your board', text: 'Every card is one Claude Code chat. The columns show where each one stands: To Do, In Progress, Testing and Done. Drag a card to move it, click it to open the chat.', vis: 'auto' },
+    { el: '#newChat', title: 'Start a chat', text: 'Pick a project and repo, describe the task, and Claude starts working. The new card appears on the board right away.' },
+    { el: '#toggleTray', title: 'Chats you already have', text: 'Chats you started in the terminal or the Claude app are listed here. Drag one onto the board to keep track of it. Nothing to migrate.' },
+  ];
+  if (p.autoMove) st.push({ el: '#board', title: 'Cards move themselves', text: 'When Claude starts working, the card jumps to In Progress; when it finishes, to Testing. A card that needs your answer or approval lights up so you see it straight away.', vis: 'auto' });
+  if (p.summary) st.push({ title: '✦ Summary: long replies in plain words', text: 'Open any chat and press ✦ Summary at the top. We explain Claude\'s last reply in easy language: what it did, the key points and what you need to do. It only runs when you press it.', vis: 'summary' });
+  if (p.autoModel) st.push({ title: 'Auto model', text: 'Each message gets the right model and effort: Sonnet for quick questions, Opus for big changes. You can see what was picked in the chat, and choose a fixed model per chat if you like.', vis: 'model' });
+  if (p.usageWarn) {
+    st.push({ el: '#acctBtn', title: 'Switch accounts', text: 'Add your personal and work accounts and switch here in one click. If one hits its limit in the middle of a chat, we offer to continue the same chat on another account, with the full history.', vis: 'usage' });
+    st.push({ el: '#usageMini', title: 'Keep an eye on your limits', text: 'Your 5-hour and weekly usage for the account in use. We warn you before you run out and tell you which account still has room.' });
+  }
+  if (p.dailyReminder) st.push({ el: '#dailyBtn', title: 'Daily sync in one tap', text: 'Press this and we write your stand-up from yesterday\'s chats, commits and merge requests. On weekday mornings it lights up until you\'ve done it.', vis: 'daily' });
+  if (p.browser) st.push({ el: '.tab[data-view="devices"]', title: 'Claude\'s browser and your devices', text: 'When Claude opens a web page, you watch it live here and can take over, for example to log in. Your iOS simulators and Android emulators show up here too.', vis: 'browser' });
+  if (p.phone) st.push({ title: 'Your board on your phone', text: 'Open Settings → Phone access and scan the QR code. Away from home? Tailscale connects your phone safely, and "Keep this Mac awake" keeps the board running.', vis: 'phone' });
+  if (p.menuBar) st.push({ title: 'Menu bar and notifications', text: 'The Claude Board icon in the menu bar shows what needs you, what\'s working and what finished. You also get a notification when Claude is done, even with the window closed.', vis: 'menubar' });
+  st.push({ el: '#openSettings', title: 'Change anything, any time', text: 'Every feature can be turned on or off in Settings → Features, and you can replay this tour there too. Enjoy your board!', last: true });
+  return st;
+}
+function startCoach(picks) {
+  if (!B) return;
+  if ($('#chat') && !$('#chat').hidden) closeChat?.();
+  coach.steps = coachSteps(picks || coachPicks()); coach.i = 0;
+  $('#coach').hidden = false; coachShow();
+}
+function endCoach(done) {
+  $('#coach').classList.add('leaving');
+  setTimeout(() => { $('#coach').hidden = true; $('#coach').classList.remove('leaving'); }, 260);
+  if (!done) toast('You can take the tour again from Settings → Features.', 4000);
+}
+function coachShow() {
+  const st = coach.steps[coach.i], n = coach.steps.length;
+  const target = st.el && $(st.el), r = target && target.getBoundingClientRect();
+  const hole = $('#coachHole'), card = $('#coachCard'), ok = r && r.width > 4 && r.height > 4;
+  $('#coach').classList.toggle('noel', !ok);
+  if (ok) {
+    const pad = 6, top = Math.max(6, r.top - pad), left = Math.max(6, r.left - pad);
+    Object.assign(hole.style, { top: top + 'px', left: left + 'px', width: Math.min(innerWidth - left - 6, r.width + pad * 2) + 'px', height: Math.min(innerHeight - top - 6, r.height + pad * 2) + 'px' });
+  }
+  $('#coachStep').textContent = `${coach.i + 1} of ${n}`;
+  $('#coachTitle').textContent = st.title; $('#coachText').textContent = st.text;
+  const vis = $('#coachVis'); vis.innerHTML = '';
+  const v = st.vis && coachVis(st.vis); if (v) vis.append(v); vis.hidden = !v;
+  $('#coachBack').hidden = coach.i === 0;
+  $('#coachNext').textContent = st.last ? 'Finish' : 'Next';
+  $('#coachSkip').hidden = !!st.last;
+  // place the card next to the highlighted part, or in the middle
+  card.style.visibility = 'hidden'; card.classList.remove('in');
+  requestAnimationFrame(() => {
+    const cw = card.offsetWidth, ch = card.offsetHeight, m = 14;
+    let x = (innerWidth - cw) / 2, y = (innerHeight - ch) / 2;
+    if (ok) {
+      const below = r.bottom + m + ch < innerHeight, above = r.top - m - ch > 0, right = r.right + m + cw < innerWidth, left = r.left - m - cw > 0;
+      if (r.height > innerHeight * 0.5 && right) { x = r.right + m; y = r.top + 40; }
+      else if (r.height > innerHeight * 0.5) { x = r.left + 40; y = r.top + 60; }
+      else if (below) { x = r.left + r.width / 2 - cw / 2; y = r.bottom + m; }
+      else if (above) { x = r.left + r.width / 2 - cw / 2; y = r.top - m - ch; }
+      else if (right) { x = r.right + m; y = r.top; }
+      else if (left) { x = r.left - m - cw; y = r.top; }
+    }
+    card.style.left = Math.max(12, Math.min(innerWidth - cw - 12, x)) + 'px';
+    card.style.top = Math.max(12, Math.min(innerHeight - ch - 12, y)) + 'px';
+    card.style.visibility = ''; void card.offsetWidth; card.classList.add('in');
+  });
+}
+$('#coachNext').onclick = () => { if (coach.i >= coach.steps.length - 1) { endCoach(true); toast('Have fun! Settings → Features has everything, any time.', 4000); } else { coach.i++; coachShow(); } };
+$('#coachBack').onclick = () => { if (coach.i > 0) { coach.i--; coachShow(); } };
+$('#coachSkip').onclick = () => endCoach(false);
+addEventListener('keydown', (e) => {
+  if ($('#coach').hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); endCoach(false); }
+  if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); $('#coachNext').click(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); $('#coachBack').click(); }
+}, true);
+addEventListener('resize', () => { if (!$('#coach').hidden) coachShow(); });
+$('#sCoach').onclick = () => { $('#setDlg').close(); setTimeout(() => startCoach(), 150); };
+
+// ---------- updates ----------
+let upd = null;
+const mb = (n) => (n / 1048576).toFixed(n > 104857600 ? 0 : 1) + ' MB';
+function drawUpdate(u) {
+  if (u) upd = { ...(upd || {}), ...u };
+  if (!upd) return;
+  $('#updateBtn').hidden = !upd.available;
+  if (upd.available) $('#updateBtn').title = `Claude Board ${upd.latest} is ready to install`;
+  $('#updVer').textContent = upd.current || '';
+  $('#updState').textContent = upd.available ? `Version ${upd.latest} is ready to install.` : upd.checkedAt ? `You're up to date. Last checked ${ago(upd.checkedAt)}.` : 'Not checked yet.';
+  $('#updOpen').hidden = !upd.available;
+  $('#sAutoUpdate').checked = upd.auto !== false;
+}
+api.updateStatus().then(drawUpdate).catch(() => {});
+api.onUpdate((u) => drawUpdate(u));
+async function openUpdate() {
+  let s; try { s = await api.updateStatus(); } catch { return; }
+  drawUpdate(s);
+  if (!s.available) { toast('You\'re on the latest version.'); return; }
+  $('#udTitle').textContent = `Claude Board ${s.latest} is ready`;
+  $('#udSub').textContent = `You have version ${s.current}. Your chats, cards and settings stay exactly as they are.`;
+  $('#udNotes').innerHTML = s.notes ? md(s.notes) : '<p class="note">No release notes for this version.</p>';
+  const w = s.working || 0;
+  $('#udWarn').hidden = !w;
+  $('#udWarn').textContent = w ? `${w} chat${w === 1 ? ' is' : 's are'} still working. Installing restarts Claude Board and stops ${w === 1 ? 'it' : 'them'}; you can continue afterwards. Maybe wait until ${w === 1 ? 'it finishes' : 'they finish'}.` : '';
+  $('#udProg').hidden = true; $('#udInstall').disabled = false; $('#udLater').disabled = false;
+  if (!$('#updDlg').open) $('#updDlg').showModal();
+}
+$('#updateBtn').onclick = openUpdate;
+$('#updOpen').onclick = () => { $('#setDlg').close(); openUpdate(); };
+$('#updCheck').onclick = async () => {
+  const b = $('#updCheck'); b.disabled = true; $('#updState').textContent = 'Checking…';
+  try { const u = await api.checkUpdate(); drawUpdate({ ...u, checkedAt: Date.now() }); if (!u.available) toast('You\'re on the latest version.'); }
+  catch (e) { $('#updState').textContent = cleanErr(e); }
+  b.disabled = false;
+};
+$('#sAutoUpdate').onchange = (e) => { api.setAutoUpdate(e.target.checked); if (upd) upd.auto = e.target.checked; };
+$('#updReleases').onclick = () => api.openExternal(`https://github.com/${upd?.repo || 'bouchinaseifeddine/claude-board'}/releases`);
+$('#udPage').onclick = () => upd?.page && api.openExternal(upd.page);
+$('#udLater').onclick = () => $('#updDlg').close();
+$('#udInstall').onclick = async () => {
+  $('#udInstall').disabled = true; $('#udLater').disabled = true; $('#udProg').hidden = false;
+  $('#udBar').style.width = '0%'; $('#udProgText').textContent = 'Starting the download…';
+  try { await api.installUpdate(); } catch (e) { $('#udProgText').textContent = cleanErr(e); $('#udInstall').disabled = false; $('#udLater').disabled = false; }
+};
+api.onUpdateProgress((p) => {
+  if (p.phase === 'download') { const pct = p.size ? Math.round((p.got / p.size) * 100) : 0; $('#udBar').style.width = pct + '%'; $('#udProgText').textContent = `Downloading… ${mb(p.got || 0)}${p.size ? ' of ' + mb(p.size) : ''}`; }
+  if (p.phase === 'unpack') { $('#udBar').style.width = '100%'; $('#udProgText').textContent = 'Checking the download…'; }
+  if (p.phase === 'restart') { $('#udBar').style.width = '100%'; $('#udProgText').textContent = `Installing ${p.version} and restarting…`; }
+  if (p.phase === 'error') { $('#udProgText').textContent = p.message; $('#udInstall').disabled = false; $('#udLater').disabled = false; }
+});
 }

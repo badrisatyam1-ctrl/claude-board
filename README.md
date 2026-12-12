@@ -10,8 +10,11 @@ It sits next to Claude Code rather than replacing it: chats are the same session
 
 Get the latest Mac app (Apple Silicon) from [Releases](https://github.com/bouchinaseifeddine/claude-board/releases/latest), or visit the [website](https://claude-board.netlify.app). It isn't notarised by Apple yet: the first time, open it from *System Settings → Privacy & Security → Open Anyway*.
 
+From version 1.1 on, Claude Board updates itself: when a new release is out you get an **Update** button, and one click downloads it from GitHub, swaps the app and restarts it. Your chats, cards and settings stay. (Version 1.0.0 doesn't have this yet, so download 1.1 once by hand.)
+
 ## Features
 
+- **Welcome and guided tour.** On first start you pick the features you want; a short tour then shows each one on your real board. Change them any time in Settings → Features.
 - **Board.** Drag cards between columns, with projects, repositories, priorities, branch and merge-request badges, and a list view.
 - **Chat on the card.** Talk to Claude, attach files, approve or deny tool calls, answer Claude's questions and approve plans.
 - **Several accounts.** Switch with one click. When one runs out of usage, a popup offers to continue on another.
