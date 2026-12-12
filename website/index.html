@@ -67,7 +67,7 @@
   <section class="strip">
     <div class="wrap strip-in">
       <div><b>Same sessions</b><span>as Claude Code in your terminal</span></div>
-      <div><b>Your plan</b><span>no extra API costs</span></div>
+      <div><b>All your accounts</b><span>switch without losing the chat</span></div>
       <div><b>100% local</b><span>your code stays on your Mac</span></div>
       <div><b>Free</b><span>and open source</span></div>
     </div>
@@ -147,30 +147,53 @@
       </div>
     </div>
 
-    <!-- 3 auto model + accounts -->
+    <!-- 3 auto model -->
     <div class="story reveal">
       <div class="story-txt">
-        <span class="tag blue">Save your limits</span>
-        <h3>The right model, and never stuck on a limit</h3>
-        <p><b>Auto model</b> reads each message and picks for you: a quick question goes to Sonnet with low effort, a big refactor to Opus with high effort. Your 5-hour and weekly limits for every account are always in view, and when one runs out, one click continues the same chat on another account.</p>
-        <ul class="ticks"><li>Model and effort chosen per message</li><li>Usage bars for every account</li><li>"Switch &amp; continue" when you hit a limit</li></ul>
+        <span class="tag blue">Save your usage</span>
+        <h3>The right model for every message</h3>
+        <p><b>Auto model</b> reads each message and picks for you. A quick question goes to Sonnet with low effort; a big refactor goes to Opus with high effort. You get the best answer without burning through your limits on small stuff.</p>
+        <ul class="ticks"><li>Model and effort chosen per message</li><li>See which model it picked, and why</li><li>Prefer to choose yourself? Set it per chat</li></ul>
       </div>
       <div class="story-vis">
         <div class="mock usage">
           <div class="msg">What does this regex match?</div>
           <div class="pick"><span class="chip blue">Sonnet · low</span>quick question</div>
+          <div class="msg">Rename this variable everywhere in the file</div>
+          <div class="pick"><span class="chip blue">Sonnet · medium</span>small edit</div>
           <div class="msg">Refactor the cart pricing into one module, with tests</div>
           <div class="pick"><span class="chip violet">Opus · high</span>multi-file change</div>
-          <div class="sep"></div>
-          <div class="acct"><span>Personal</span><div class="bar"><i class="hot" style="width:96%"></i></div><em>96%</em></div>
-          <div class="acct"><span>Work</span><div class="bar"><i style="width:22%"></i></div><em>22%</em></div>
-          <div class="limit"><span><b>Personal</b> hit its 5-hour limit</span><span class="mbtn ok sm">Switch to Work &amp; continue</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 accounts: switch and keep the chat -->
+    <div class="story rev reveal" id="accounts">
+      <div class="story-txt">
+        <span class="tag amber">Never stuck on a limit</span>
+        <h3>Hit a limit? Switch account and keep chatting.</h3>
+        <p>Add all your Claude accounts, personal and work, and switch between them with one click. When one runs out mid-task, Claude Board offers to <b>continue the very same chat on another account</b>. The whole conversation comes with it, so Claude picks up exactly where it stopped. No copy-pasting, no starting over.</p>
+        <ul class="ticks"><li>Several Claude accounts, one click to switch</li><li>5-hour and weekly usage for each, always in view</li><li>"Switch &amp; continue" keeps the full chat history</li></ul>
+      </div>
+      <div class="story-vis">
+        <div class="mock accts">
+          <div class="acct-list">
+            <div class="acct-row"><span class="av p">P</span><div><b>Personal</b><div class="bar"><i class="hot" style="width:100%"></i></div></div><em>5h limit</em></div>
+            <div class="acct-row on"><span class="av w">W</span><div><b>Work</b><div class="bar"><i style="width:22%"></i></div></div><em>22%</em></div>
+          </div>
+          <div class="modal">
+            <div class="modal-ic">⏳</div>
+            <b>Personal reached its 5-hour limit</b>
+            <p>Continue <span class="key">ACME-11</span> on your <b>Work</b> account? The whole conversation comes with it.</p>
+            <div class="mrow btns"><span class="mbtn ok">Switch &amp; continue</span><span class="mbtn">Wait</span></div>
+          </div>
+          <div class="resumed"><span class="fdot green"></span>Switched to Work · chat continued where it stopped</div>
         </div>
       </div>
     </div>
 
     <!-- 4 phone -->
-    <div class="story rev reveal" id="phone">
+    <div class="story reveal" id="phone">
       <div class="story-txt">
         <span class="tag violet">Away from your desk</span>
         <h3>Your board in your pocket</h3>

@@ -116,7 +116,7 @@ h2 { font-size: clamp(30px, 4vw, 46px); text-align: center; font-weight: 750; }
 .ticks li::before { content: ""; position: absolute; left: 0; top: 4px; width: 19px; height: 19px; border-radius: 6px; background: rgba(52, 199, 123, .15) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%2334c77b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat; }
 .story-vis { position: relative; }
 .story-vis::before { content: ""; position: absolute; inset: 8% 4%; background: radial-gradient(closest-side, rgba(240, 80, 43, .18), transparent); filter: blur(30px); }
-.story.rev .story-vis::before { background: radial-gradient(closest-side, rgba(91, 139, 255, .2), transparent); }
+.story.rev .story-vis::before, #phone .story-vis::before { background: radial-gradient(closest-side, rgba(91, 139, 255, .2), transparent); }
 
 /* shared mockup chrome */
 .mock { position: relative; border-radius: var(--radius); background: linear-gradient(180deg, var(--surface-2), var(--surface)); border: 1px solid var(--line-2); box-shadow: var(--shadow); padding: 20px; font-size: 14px; }
@@ -177,7 +177,23 @@ h2 { font-size: clamp(30px, 4vw, 46px); text-align: center; font-weight: 750; }
 .limit { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 6px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 165, 36, .08); border: 1px solid rgba(245, 165, 36, .3); font-size: 13.5px; color: var(--text-2); }
 .limit b { color: var(--text); }
 
-/* story 4: phone */
+/* mock 4: accounts */
+.accts { display: grid; gap: 14px; max-width: 470px; margin: 0 auto; }
+.acct-list { display: grid; gap: 8px; }
+.acct-row { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 12px; padding: 11px 13px; border-radius: 12px; background: var(--surface-3); border: 1px solid var(--line); }
+.acct-row.on { border-color: rgba(91, 139, 255, .5); box-shadow: 0 0 0 3px rgba(91, 139, 255, .12); }
+.acct-row b { font-size: 14px; display: block; margin-bottom: 6px; }
+.acct-row em { font-style: normal; font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.av { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-weight: 800; color: #fff; }
+.av.p { background: linear-gradient(135deg, #7fa8ff, #6a58ff); } .av.w { background: linear-gradient(135deg, #ffa86a, #f0502b); }
+.modal { display: grid; gap: 8px; padding: 18px; border-radius: 14px; background: #1f2433; border: 1px solid rgba(245, 165, 36, .4); box-shadow: 0 24px 50px -18px rgba(0, 0, 0, .8); }
+.modal-ic { font-size: 22px; }
+.modal b { font-size: 15px; }
+.modal p { margin: 0; color: var(--text-2); font-size: 13.5px; }
+.modal .btns { margin-top: 6px; }
+.resumed { display: flex; align-items: center; gap: 9px; justify-self: center; padding: 8px 14px; border-radius: 99px; background: rgba(52, 199, 123, .1); border: 1px solid rgba(52, 199, 123, .3); color: #a6ecc6; font-size: 13px; }
+
+/* story 5: phone */
 .phone-vis { display: grid; place-items: center; }
 .phone { position: relative; width: min(300px, 80%); border-radius: 46px; padding: 11px; background: linear-gradient(160deg, #2a3045, #0d1018); box-shadow: var(--shadow), 0 0 0 1px rgba(255, 255, 255, .12) inset; }
 .phone img { border-radius: 36px; }
