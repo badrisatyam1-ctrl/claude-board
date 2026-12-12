@@ -5,7 +5,7 @@ import { query, listSessions, getSessionMessages, renameSession } from '@anthrop
 import { pickModel, MODEL_NAMES } from './pick.mjs';
 import { changes as listChanges, touchedFiles, keep as keepFile, undo as undoFile } from './changes.mjs';
 import { nextRun, describe as describeSchedule } from './schedule.mjs';
-import { planeClient, htmlToText } from './plane.mjs';
+import { trackerClient, trackerList, TRACKERS } from './trackers.mjs';
 import { lastReply, replyPrompt, cached as cachedSummary, store as storeSummary } from './summary.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -326,7 +326,7 @@ function ipc() {
   handle('board:save', (next, ctx) => {
     // account folders and phone-access settings are owned here, never by a window or a phone
     board = { ...next, accounts: board.accounts.map((a) => ({ ...a, name: next.accounts?.find((x) => x.id === a.id)?.name || a.name })),
-      settings: { ...next.settings, remote: board.settings.remote, plane: board.settings.plane } };
+      settings: { ...next.settings, remote: board.settings.remote, plane: board.settings.plane, trackers: board.settings.trackers } };
     saveBoard(false); applyShell(); applyAwake();
     if (ctx?.remote) toWindow('board:replace', board); else remote?.broadcast('board:replace', board);
     return true;
@@ -418,32 +418,38 @@ function ipc() {
   handle('changes:keep', async ({ cardId, file }) => { await ownFile(cardId, file); await keepFile(file); return true; });
   handle('changes:undo', async ({ cardId, file }) => { await ownFile(cardId, file); return undoFile(file, (f) => shell.trashItem(f)); });
 
-  // ---- Plane: tickets in, results out ----
-  handle('plane:status', () => { const p = board.settings.plane || {}; return { configured: !!readSecret('plane'), url: p.url || '', slug: p.slug || '' }; });
-  handle('plane:set', async ({ url, slug, key } = {}) => {
-    const k = key || readSecret('plane'); if (!k) throw new Error('Paste your Plane API key first.');
-    const me = await planeClient({ url, slug, key: k }).me();
-    await planeClient({ url, slug, key: k }).projects();
-    board.settings.plane = { url, slug }; writeSecret('plane', k); saveBoard(false);
-    return { ok: true, name: me.display_name || me.first_name || me.email || 'you' };
+  // ---- planning tools (Plane, Linear, Jira, GitHub, GitLab): tickets in, results out ----
+  const secretOf = (id) => (id === 'plane' ? 'plane' : `tracker:${id}`);
+  const trackers = () => (board.settings.trackers ||= {});
+  const tc = (id) => {
+    const cfg = trackers()[id], key = readSecret(secretOf(id));
+    if (!cfg || !key) throw new Error(`Connect ${TRACKERS[id]?.name || 'this tool'} first in Settings → Planning tools.`);
+    return trackerClient(id, cfg, key);
+  };
+  const ticketOf = (card) => card?.ticket || (card?.plane ? { provider: 'plane', project: { id: card.plane.projectId }, issueId: card.plane.issueId, ident: card.plane.ident, link: card.plane.link } : null);
+  handle('tickets:providers', () => trackerList().map((t) => {
+    const cfg = trackers()[t.id]; const on = !!cfg && !!readSecret(secretOf(t.id));
+    return { ...t, connected: on, cfg: cfg ? Object.fromEntries(Object.entries(cfg).filter(([k]) => k !== 'who')) : {}, who: cfg?.who || '' };
+  }));
+  handle('tickets:connect', async ({ id, cfg = {}, key } = {}) => {
+    if (!TRACKERS[id]) throw new Error('Unknown planning tool.');
+    const k = String(key || '').trim() || readSecret(secretOf(id));
+    if (!k) throw new Error(`Paste your ${TRACKERS[id].name} ${TRACKERS[id].keyLabel.toLowerCase()} first.`);
+    const clean = Object.fromEntries(TRACKERS[id].fields.map((f) => [f.key, String(cfg[f.key] || '').trim()]));
+    const me = await trackerClient(id, clean, k).verify();
+    await trackerClient(id, clean, k).projects();
+    trackers()[id] = { ...clean, who: me.name }; writeSecret(secretOf(id), k);
+    if (id === 'plane') delete board.settings.plane;
+    saveBoard(false); return { ok: true, name: me.name };
   });
-  handle('plane:clear', () => { writeSecret('plane', null); delete board.settings.plane; saveBoard(false); return true; });
-  const pc = () => { const k = readSecret('plane'), p = board.settings.plane; if (!k || !p) throw new Error('Connect Plane first in Settings → Plane.'); return planeClient({ ...p, key: k }); };
-  handle('plane:projects', async () => (await pc().projects()).map((p) => ({ id: p.id, name: p.name, ident: p.identifier })));
-  handle('plane:issues', async ({ projectId, ident }) => {
-    const c = pc(); const [me, states, list] = await Promise.all([c.me(), c.states(projectId).catch(() => []), c.issues(projectId)]);
-    const st = Object.fromEntries(states.map((x) => [x.id, x]));
-    return list.map((i) => { const s = typeof i.state === 'object' ? i.state : st[i.state] || {};
-      const assignees = (i.assignees || []).map((a) => (typeof a === 'object' ? a.id : a));
-      return { id: i.id, seq: i.sequence_id, ident: `${ident}-${i.sequence_id}`, name: i.name, state: s.name || '', group: s.group || '', mine: assignees.includes(me.id), priority: i.priority || 'none',
-        description: htmlToText(i.description_html || i.description_stripped || ''), link: c.link(ident, i.sequence_id) }; })
-      .filter((i) => !['completed', 'cancelled'].includes(i.group));
+  handle('tickets:disconnect', ({ id } = {}) => { writeSecret(secretOf(id), null); delete trackers()[id]; if (id === 'plane') delete board.settings.plane; saveBoard(false); return true; });
+  handle('tickets:projects', async ({ id }) => tc(id).projects());
+  handle('tickets:issues', async ({ id, project }) => tc(id).issues(project));
+  handle('tickets:comment', async ({ cardId, text }) => {
+    const t = ticketOf(cardById(cardId)); if (!t) throw new Error('This card is not linked to a ticket.');
+    await tc(t.provider).comment(t.project, t.issueId, String(text)); return true;
   });
-  handle('plane:comment', async ({ cardId, text }) => {
-    const card = cardById(cardId); if (!card?.plane) throw new Error('This card is not linked to a Plane ticket.');
-    const html = String(text).split(/\n{2,}/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')}</p>`).join('');
-    await pc().comment(card.plane.projectId, card.plane.issueId, html); return true;
-  });
+  handle('plane:comment', (a) => handlers['tickets:comment'](a)); // older phone pages
 
   // ---- repeating chats ----
   handle('schedule:set', ({ cardId, schedule }) => {
@@ -759,6 +765,7 @@ async function remoteStatus() {
 app.whenReady().then(async () => {
   loadShellEnv();
   loadBoard();
+  if (board.settings.plane && !board.settings.trackers?.plane) { (board.settings.trackers ||= {}).plane = { url: board.settings.plane.url || '', slug: board.settings.plane.slug || '' }; delete board.settings.plane; }
   board.settings.remote = { enabled: false, port: 7420, token: crypto.randomBytes(18).toString('base64url'), ...(board.settings.remote || {}) };
   saveBoard(false);
   const usedBrowser = new Set();

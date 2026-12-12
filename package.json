@@ -31,6 +31,7 @@
       "changes.mjs",
       "schedule.mjs",
       "plane.mjs",
+      "trackers.mjs",
       "tray/**",
       "sync.mjs",
       "browser-mcp.cjs",

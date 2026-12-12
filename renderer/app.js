@@ -268,7 +268,7 @@ function cardEl(card) {
   d.innerHTML = `<div class="top"><span class="key">${esc(card.key)}</span>${browserCards.has(card.id) ? '<span class="chip badge-web" title="Claude has a web page open · click to see it">◍ Browser</span>' : ''}${gitBadges(card)}<span class="spacer"></span>${prioIcon(card.priority)}</div>
     <div class="title">${esc(card.title)}</div>
     <div class="meta">${liveChip(card)}<span class="chip" title="${esc(card.cwd)}">${ICON.folder}${esc(repo?.name || base(card.cwd))}</span>${branch}
-    ${card.schedule?.every ? `<span class="chip sched" title="Repeats · next ${esc(new Date(card.schedule.next || 0).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}">⟳ ${esc(schedLabel(card.schedule))}</span>` : ''}${card.plane ? `<span class="chip" title="Plane ticket ${esc(card.plane.ident)}">✈ ${esc(card.plane.ident)}</span>` : ''}
+    ${card.schedule?.every ? `<span class="chip sched" title="Repeats · next ${esc(new Date(card.schedule.next || 0).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}">⟳ ${esc(schedLabel(card.schedule))}</span>` : ''}${ticketOf(card) ? `<span class="chip ticket" title="${esc(toolName(ticketOf(card).provider))} ticket ${esc(ticketOf(card).ident)}">✈ ${esc(ticketOf(card).ident)}</span>` : ''}
     <span class="when">${ago(card.lastActivity || s?.lastModified || card.createdAt)}</span></div>${start}`;
   const qb = questionBox(card); if (qb) { d.append(qb); d.classList.add('asking'); if (qb.classList.contains('live')) d.classList.add('live'); }
   d.querySelector('.badge-web')?.addEventListener('click', (e) => { e.stopPropagation(); showBrowser(card.id); });
@@ -397,7 +397,7 @@ function cardMenu(e, card) {
     { label: 'Open chat', run: () => openChat(card.id) },
     { label: card.schedule?.every ? `Repeat: ${schedLabel(card.schedule)}…` : 'Repeat on a schedule…', run: () => openSchedule(card) },
     ...(card.sessionId ? [{ label: 'Review changes…', run: () => openChanges(card) }] : []),
-    ...(card.plane ? [{ label: `Post result to Plane (${card.plane.ident})…`, run: () => openPlanePost(card) }, { label: `Open ${card.plane.ident} in Plane`, run: () => api.openExternal(card.plane.link) }] : []),
+    ...(ticketOf(card) ? [{ label: `Post result to ${toolName(ticketOf(card).provider)} (${ticketOf(card).ident})…`, run: () => openPlanePost(card) }, { label: `Open ${ticketOf(card).ident} in ${toolName(ticketOf(card).provider)}`, run: () => api.openExternal(ticketOf(card).link) }] : []),
     '-',
     ...p.columns.filter((c) => c.id !== card.col).map((c) => ({ html: `${statusIcon(c.id)} Move to ${esc(c.name)}`, run: () => { card.col = c.id; persist(); render(); } })),
     '-',
@@ -1696,62 +1696,106 @@ $('#scSave').onclick = async () => {
   } catch (e) { toast(cleanErr(e)); }
 };
 
-// ---------- Plane ----------
-const pl = { projects: [], issues: [], picked: new Set(), who: 'mine' };
+// ---------- planning tools: Plane, Linear, Jira, GitHub, GitLab ----------
+var pl = { tools: [], tool: null, projects: [], issues: [], picked: new Set(), who: 'mine', open: null };
+function ticketOf(c) { return c?.ticket || (c?.plane ? { provider: 'plane', project: { id: c.plane.projectId }, issueId: c.plane.issueId, ident: c.plane.ident, link: c.plane.link } : null); }
+const TOOL_NAMES = { plane: 'Plane', linear: 'Linear', jira: 'Jira', github: 'GitHub', gitlab: 'GitLab' };
+function toolName(id) { return pl?.tools?.find((t) => t.id === id)?.name || TOOL_NAMES[id] || 'the ticket'; }
+const badge = (t) => `<span class="tk-logo" style="--c:${esc(t.color)}">${esc(t.short)}</span>`;
 async function drawPlaneSettings() {
-  const st = await api.planeStatus().catch(() => ({}));
-  $('#plUrl').value = st.url || ''; $('#plSlug').value = st.slug || ''; $('#plKey').value = '';
-  $('#plKeyNote').textContent = st.configured ? 'Saved (encrypted). Leave empty to keep it.' : 'Not connected';
-  $('#plClear').hidden = !st.configured; $('#plSave').textContent = st.configured ? 'Save' : 'Connect';
-  $('#planeBtn').hidden = !st.configured;
+  pl.tools = await api.ticketProviders().catch(() => []);
+  $('#planeBtn').hidden = !pl.tools.some((t) => t.connected);
+  const box = $('#tkProviders'); if (!box) return;
+  box.innerHTML = '';
+  for (const t of pl.tools) {
+    const el = document.createElement('div');
+    el.className = 'tk-prov' + (t.connected ? ' on' : '') + (pl.open === t.id ? ' open' : '');
+    el.innerHTML = `<div class="tk-prov-head">${badge(t)}<div class="tk-prov-name"><b>${esc(t.name)}</b><span class="note">${t.connected ? `Connected${t.who ? ' as ' + esc(t.who) : ''}` : 'Not connected'}</span></div>
+      <button class="btn${t.connected || pl.open === t.id ? '' : ' accent'}" type="button" data-act="toggle">${pl.open === t.id ? 'Close' : t.connected ? 'Edit' : 'Connect'}</button></div>
+      <div class="tk-form">
+        <p class="note">${esc(t.help)}</p>
+        ${t.fields.map((f) => `<label class="tk-field"><span>${esc(f.label)}${f.optional ? ' <i>optional</i>' : ''}</span><input data-k="${esc(f.key)}" value="${esc(t.cfg[f.key] || '')}" placeholder="${esc(f.placeholder || '')}" spellcheck="false"><small>${esc(f.hint || '')}</small></label>`).join('')}
+        <label class="tk-field"><span>${esc(t.keyLabel)}</span><input data-k="__key" type="password" autocomplete="off" spellcheck="false" placeholder="${t.connected ? 'Saved. Leave empty to keep it.' : esc(t.keyPlaceholder)}"></label>
+        <div class="tk-form-foot"><span class="note tk-state"></span><span class="spacer"></span>${t.connected ? '<button class="btn ghost danger-text" type="button" data-act="off">Disconnect</button>' : ''}<button class="btn accent" type="button" data-act="save">${t.connected ? 'Save' : 'Connect'}</button></div>
+      </div>`;
+    const state = el.querySelector('.tk-state');
+    el.querySelector('[data-act=toggle]').onclick = () => { pl.open = pl.open === t.id ? null : t.id; drawPlaneSettings(); };
+    el.querySelector('[data-act=save]').onclick = async (ev) => {
+      const cfg = {}; let key = '';
+      el.querySelectorAll('.tk-form input').forEach((i) => { if (i.dataset.k === '__key') key = i.value.trim(); else cfg[i.dataset.k] = i.value.trim(); });
+      ev.target.disabled = true; state.textContent = `Checking with ${t.name}…`; state.classList.remove('err');
+      try { const r = await api.ticketConnect({ id: t.id, cfg, key }); pl.open = null; await drawPlaneSettings(); toast(`${t.name} connected as ${r.name}.`); }
+      catch (e) { state.textContent = cleanErr(e); state.classList.add('err'); ev.target.disabled = false; }
+    };
+    const off = el.querySelector('[data-act=off]');
+    if (off) off.onclick = async () => { await api.ticketDisconnect({ id: t.id }); pl.open = null; await drawPlaneSettings(); toast(`${t.name} disconnected. The key was removed from this Mac.`); };
+    box.append(el);
+  }
 }
-$('#plSave').onclick = async () => {
-  $('#plState').textContent = 'Checking with Plane…';
-  try { const r = await api.planeSet({ url: $('#plUrl').value.trim(), slug: $('#plSlug').value.trim(), key: $('#plKey').value.trim() || undefined }); $('#plState').textContent = `Connected as ${r.name}.`; drawPlaneSettings(); }
-  catch (e) { $('#plState').textContent = cleanErr(e); }
-};
-$('#plClear').onclick = async () => { await api.planeClear(); $('#plState').textContent = 'Disconnected. The key was removed from this Mac.'; drawPlaneSettings(); };
 $('#planeBtn').onclick = openPlane;
 async function openPlane() {
-  pl.picked.clear(); $('#plList').innerHTML = '<p class="note">Loading projects…</p>'; $('#planeDlg').showModal(); drawPicked();
+  pl.picked.clear(); drawPicked();
+  if (!pl.tools.length) pl.tools = await api.ticketProviders().catch(() => []);
+  const on = pl.tools.filter((t) => t.connected);
+  if (!on.length) { openSettings('plane'); return; }
+  if (!on.some((t) => t.id === pl.tool)) pl.tool = on.some((t) => t.id === B.settings.ticketTool) ? B.settings.ticketTool : on[0].id;
+  $('#tkTools').hidden = on.length < 2;
+  $('#tkTools').innerHTML = on.map((t) => `<button type="button" data-id="${esc(t.id)}" class="${t.id === pl.tool ? 'on' : ''}">${badge(t)}${esc(t.name)}</button>`).join('');
+  $$('#tkTools button').forEach((b) => (b.onclick = () => { if (b.dataset.id === pl.tool) return; pl.tool = b.dataset.id; pl.picked.clear(); drawPicked(); $$('#tkTools button').forEach((x) => x.classList.toggle('on', x === b)); loadProjects(); }));
+  if (!$('#planeDlg').open) $('#planeDlg').showModal();
+  loadProjects();
+}
+async function loadProjects() {
+  const tool = pl.tool, t = pl.tools.find((x) => x.id === tool);
+  B.settings.ticketTool = tool; persist();
+  $('#tkSub').textContent = `Pick ${t.name} tickets to turn into chats on this board.`;
+  $('#plProject').innerHTML = ''; $('#plProject').disabled = true;
+  $('#plList').innerHTML = `<p class="tk-empty">Loading from ${esc(t.name)}…</p>`;
   try {
-    pl.projects = await api.planeProjects();
-    $('#plProject').innerHTML = pl.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.ident)})</option>`).join('');
-    const last = B.settings.planeProject; if (last && pl.projects.some((p) => p.id === last)) $('#plProject').value = last;
+    const projects = await api.ticketProjects({ id: tool }); if (tool !== pl.tool) return;
+    pl.projects = projects;
+    if (!projects.length) { $('#plList').innerHTML = `<p class="tk-empty">No projects found in ${esc(t.name)}.</p>`; return; }
+    $('#plProject').innerHTML = projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.ident && p.ident !== p.name ? ` (${esc(p.ident)})` : ''}</option>`).join('');
+    $('#plProject').disabled = false;
+    const last = (B.settings.ticketProject || {})[tool] ?? (tool === 'plane' ? B.settings.planeProject : null);
+    if (last && projects.some((p) => p.id === last)) $('#plProject').value = last;
     loadPlaneIssues();
-  } catch (e) { $('#plList').innerHTML = `<p class="sysline err">${esc(cleanErr(e))}</p>`; }
+  } catch (e) { $('#plList').innerHTML = `<p class="tk-empty err">${esc(cleanErr(e))}</p>`; }
 }
 async function loadPlaneIssues() {
-  const p = pl.projects.find((x) => x.id === $('#plProject').value); if (!p) return;
-  B.settings.planeProject = p.id; persist();
-  $('#plList').innerHTML = '<p class="note">Loading tickets…</p>';
-  try { pl.issues = await api.planeIssues({ projectId: p.id, ident: p.ident }); drawPlaneIssues(); }
-  catch (e) { $('#plList').innerHTML = `<p class="sysline err">${esc(cleanErr(e))}</p>`; }
+  const tool = pl.tool, p = pl.projects.find((x) => x.id === $('#plProject').value); if (!p) return;
+  B.settings.ticketProject = { ...(B.settings.ticketProject || {}), [tool]: p.id }; persist();
+  pl.picked.clear(); drawPicked();
+  $('#plList').innerHTML = '<p class="tk-empty">Loading tickets…</p>';
+  try { const issues = await api.ticketIssues({ id: tool, project: p }); if (tool !== pl.tool || $('#plProject').value !== p.id) return; pl.issues = issues; drawPlaneIssues(); }
+  catch (e) { $('#plList').innerHTML = `<p class="tk-empty err">${esc(cleanErr(e))}</p>`; }
 }
 function drawPlaneIssues() {
-  const q = $('#plFilter').value.trim().toLowerCase(), have = new Set(B.cards.filter((c) => c.plane).map((c) => c.plane.issueId));
+  const q = $('#plFilter').value.trim().toLowerCase();
+  const have = new Set(B.cards.map(ticketOf).filter((t) => t && t.provider === pl.tool).map((t) => t.issueId));
   const list = pl.issues.filter((i) => (pl.who === 'all' || i.mine) && (!q || `${i.ident} ${i.name}`.toLowerCase().includes(q)));
-  const el = $('#plList'); el.innerHTML = list.length ? '' : `<p class="note">${pl.who === 'mine' ? 'No open tickets assigned to you here. Try “All open”.' : 'No open tickets.'}</p>`;
+  const el = $('#plList');
+  el.innerHTML = list.length ? '' : `<p class="tk-empty">${q ? 'No tickets match the filter.' : pl.who === 'mine' ? 'No open tickets assigned to you here. Try “All open”.' : 'No open tickets in this project.'}</p>`;
   for (const i of list) {
     const r = document.createElement('div'); const on = have.has(i.id);
     r.className = 'pl-item' + (pl.picked.has(i.id) ? ' on' : '') + (on ? ' done-already' : '');
-    r.innerHTML = `<span class="id">${esc(i.ident)}</span><span class="tx"><b>${esc(i.name)}</b><small>${esc(i.state)}${i.priority && i.priority !== 'none' ? ' · ' + esc(i.priority) : ''}${on ? ' · already on the board' : ''}</small></span>`;
+    r.innerHTML = `<span class="pl-check"></span><span class="tx"><span class="pl-top"><span class="id">${esc(i.ident)}</span>${i.priority && i.priority !== 'none' ? `<span class="pl-prio p-${esc(i.priority)}">${esc(i.priority)}</span>` : ''}</span><b>${esc(i.name)}</b><small>${esc(i.state)}${on ? ' · already on the board' : ''}</small></span>`;
     r.onclick = () => { if (on) return; pl.picked.has(i.id) ? pl.picked.delete(i.id) : pl.picked.add(i.id); r.classList.toggle('on'); drawPicked(); };
     el.append(r);
   }
 }
-function drawPicked() { const n = pl.picked.size; $('#plPicked').textContent = n ? `${n} picked` : 'Pick one or more tickets'; $('#plImport').disabled = $('#plImportStart').disabled = !n; }
+function drawPicked() { const n = pl.picked.size; $('#plPicked').textContent = n ? `${n} ticket${n === 1 ? '' : 's'} picked` : 'Pick one or more tickets'; $('#plImport').disabled = $('#plImportStart').disabled = !n; }
 $('#plProject').onchange = loadPlaneIssues;
 $('#plFilter').oninput = drawPlaneIssues;
 $$('#plWho button').forEach((b) => (b.onclick = () => { pl.who = b.dataset.v; $$('#plWho button').forEach((x) => x.classList.toggle('on', x === b)); drawPlaneIssues(); }));
 $('#plDlgClose').onclick = () => $('#planeDlg').close();
 const PRIO = { urgent: 'urgent', high: 'high', medium: 'medium', low: 'low' };
 function importPlane(start) {
-  const p = P(), plp = pl.projects.find((x) => x.id === $('#plProject').value);
+  const p = P(), proj = pl.projects.find((x) => x.id === $('#plProject').value), name = toolName(pl.tool);
   const made = [];
   for (const i of pl.issues.filter((x) => pl.picked.has(x.id))) {
-    const prompt = `${i.ident}: ${i.name}\n\n${i.description || '(no description in Plane)'}\n\nPlane ticket: ${i.link}`;
-    const c = newCard({ title: `${i.ident} ${i.name}`, prompt, priority: PRIO[i.priority] || 'none', plane: { projectId: plp.id, issueId: i.id, ident: i.ident, link: i.link } });
+    const prompt = `${i.ident}: ${i.name}\n\n${i.description || `(no description in ${name})`}\n\n${name} ticket: ${i.link}`;
+    const c = newCard({ title: `${i.ident} ${i.name}`, prompt, priority: PRIO[i.priority] || 'none', ticket: { provider: pl.tool, project: { id: proj.id, ident: proj.ident }, issueId: i.id, ident: i.ident, link: i.link } });
     B.cards.push(c); made.push(c);
   }
   persist(); render(); $('#planeDlg').close();
@@ -1762,7 +1806,11 @@ $('#plImport').onclick = () => importPlane(false);
 $('#plImportStart').onclick = () => importPlane(true);
 let ppCard = null;
 async function openPlanePost(card) {
-  ppCard = card; $('#ppTarget').textContent = `Adds a comment to ${card.plane.ident} in Plane. Edit it first if you like.`;
+  const t = ticketOf(card); if (!t) return;
+  if (!pl.tools.length) pl.tools = await api.ticketProviders().catch(() => []);
+  ppCard = card; const name = toolName(t.provider);
+  $('#ppTitle').textContent = `Post to ${name}`;
+  $('#ppTarget').textContent = `Adds a comment to ${t.ident} in ${name}. Edit it first if you like.`;
   $('#ppText').value = 'Writing a short summary of Claude’s result…'; $('#ppSend').disabled = true; $('#planePostDlg').showModal();
   try {
     const r = card.sessionId ? await api.summary({ sessionId: card.sessionId, title: card.title, lang: B.settings.dailyLang || 'en' }) : null;
@@ -1773,8 +1821,9 @@ async function openPlanePost(card) {
 $('#ppCancel').onclick = () => $('#planePostDlg').close();
 $('#ppSend').onclick = async () => {
   const text = $('#ppText').value.trim(); if (!text) return;
+  const t = ticketOf(ppCard);
   $('#ppSend').disabled = true;
-  try { await api.planeComment({ cardId: ppCard.id, text }); $('#planePostDlg').close(); toast(`Posted to ${ppCard.plane.ident} in Plane.`); }
+  try { await api.ticketComment({ cardId: ppCard.id, text }); $('#planePostDlg').close(); toast(`Posted to ${t.ident} in ${toolName(t.provider)}.`); }
   catch (e) { toast(cleanErr(e)); } finally { $('#ppSend').disabled = false; }
 };
 

@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 const ALLOWED = new Set([
   'board:get', 'board:save', 'runs:get', 'sessions:list', 'session:messages', 'session:rename',
   'chat:send', 'chat:stop', 'perm:respond', 'voice:status', 'voice:transcribe', 'account:status',
-  'devices:list', 'devices:frame', 'devices:input', 'pending:list', 'cards:insight', 'git:status', 'daily:run', 'claude:update', 'browser:close', 'chat:watch', 'chat:busyList', 'usage:limits', 'usage:tokens', 'chat:summary', 'account:switchContinue', 'widget:status', 'changes:list', 'schedule:set', 'plane:comment',
+  'devices:list', 'devices:frame', 'devices:input', 'pending:list', 'cards:insight', 'git:status', 'daily:run', 'claude:update', 'browser:close', 'chat:watch', 'chat:busyList', 'usage:limits', 'usage:tokens', 'chat:summary', 'account:switchContinue', 'widget:status', 'changes:list', 'schedule:set', 'plane:comment', 'tickets:comment',
 ]);
 const STATIC = { '/m/': ['index.html', 'text/html'], '/m/index.html': ['index.html', 'text/html'], '/m/app.js': ['app.js', 'text/javascript'],
   '/m/styles.css': ['styles.css', 'text/css'], '/m/manifest.json': ['manifest.json', 'application/manifest+json'], '/m/icon.svg': ['icon.svg', 'image/svg+xml'], '/m/icon-180.png': ['icon-180.png', 'image/png'], '/m/icon-512.png': ['icon-512.png', 'image/png'] };

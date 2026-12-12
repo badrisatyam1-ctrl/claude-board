@@ -40,7 +40,7 @@ contextBridge.exposeInMainWorld('board', {
   switchContinue: call('account:switchContinue'),
   onLimit: on('limit:hit'),
   changes: call('changes:list'), keepChange: call('changes:keep'), undoChange: call('changes:undo'),
-  planeStatus: call('plane:status'), planeSet: call('plane:set'), planeClear: call('plane:clear'), planeProjects: call('plane:projects'), planeIssues: call('plane:issues'), planeComment: call('plane:comment'),
+  ticketProviders: call('tickets:providers'), ticketConnect: call('tickets:connect'), ticketDisconnect: call('tickets:disconnect'), ticketProjects: call('tickets:projects'), ticketIssues: call('tickets:issues'), ticketComment: call('tickets:comment'),
   setSchedule: call('schedule:set'), shellStatus: call('shell:status'), onShell: on('shell:cmd'),
   busyList: call('chat:busyList'),
   onBusy: on('chat:busy'),

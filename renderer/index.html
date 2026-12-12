@@ -52,7 +52,7 @@
         <button class="btn upd-btn" id="updateBtn" hidden title="A new version of Claude Board is ready"><span class="upd-dot"></span>Update</button>
         <button class="btn" id="dailyBtn" title="Write my daily sync update"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>Daily sync</button>
         <button class="btn" id="toggleTray" title="Show or hide your chats list"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>Chats</button>
-        <button class="btn" id="planeBtn" hidden title="Start chats from Plane tickets"><svg class="i" viewBox="0 0 16 16"><path d="M2 9.5 14 3l-3 11-3.2-3.8L2 9.5z"/></svg>From Plane</button>
+        <button class="btn" id="planeBtn" hidden title="Start chats from your tickets"><svg class="i" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3"/></svg>Tickets</button>
         <button class="btn accent" id="newChat"><svg class="i" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New chat</button>
       </div>
     </header>
@@ -217,7 +217,7 @@
       <button data-pane="projects">Projects</button>
       <button data-pane="chats">Chats</button>
       <button data-pane="phone">Phone access</button>
-      <button data-pane="plane">Plane</button>
+      <button data-pane="plane">Planning tools</button>
       <button data-pane="voice">Voice</button>
       <button data-pane="updates">Updates</button>
       <button class="set-support" type="button" id="supportLink" title="Claude Board is free and open source">♥ Support Claude Board</button>
@@ -282,13 +282,9 @@
         </div>
       </section>
       <section data-pane="plane" hidden>
-        <h3>Plane</h3>
-        <p class="lead">Turn Plane tickets into chats, and post Claude's result back as a comment. Create an API key in Plane under Profile settings → Personal access tokens and paste it here. It is stored encrypted in your macOS keychain and never shown again.</p>
-        <div class="set-row"><div><b>Plane address</b><p>For plane.so use https://api.plane.so</p></div><input id="plUrl" placeholder="https://plane.example.com" spellcheck="false"></div>
-        <div class="set-row"><div><b>Workspace</b><p>The part after the address in your Plane links.</p></div><input id="plSlug" placeholder="my-workspace" spellcheck="false"></div>
-        <div class="set-row"><div><b>API key</b><p id="plKeyNote">Not connected</p></div><input id="plKey" type="password" placeholder="plane_api_…" autocomplete="off" spellcheck="false"></div>
-        <div class="row end"><button class="btn ghost danger-text" type="button" id="plClear" hidden>Disconnect</button><button class="btn accent" type="button" id="plSave">Connect</button></div>
-        <p class="note" id="plState"></p>
+        <h3>Planning tools</h3>
+        <p class="lead">Turn tickets into chats, and post Claude's result back as a comment. Connect as many tools as you use. Keys are stored encrypted in your macOS keychain and never shown again.</p>
+        <div class="tk-providers" id="tkProviders"></div>
       </section>
       <section data-pane="voice" hidden>
         <h3>Voice</h3>
@@ -432,15 +428,23 @@
   <p class="note chg-foot">Keep stages the file for your next commit. Undo puts it back to the last commit; new files go to the Trash, so nothing is lost for good.</p>
 </dialog>
 
-<dialog class="dlg wide" id="planeDlg">
-  <div class="dlg-head"><b>Start chats from Plane tickets</b><span class="spacer"></span><button class="icon-btn" type="button" id="plDlgClose" aria-label="Close"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
-  <div class="row"><select id="plProject"></select><div class="seg sm" id="plWho"><button data-v="mine" class="on">Assigned to me</button><button data-v="all">All open</button></div><input id="plFilter" placeholder="Filter" spellcheck="false"></div>
+<dialog class="dlg tk-dlg" id="planeDlg">
+  <div class="tk-head">
+    <div><h3>Start chats from tickets</h3><p class="note" id="tkSub">Pick tickets to turn into chats on this board.</p></div>
+    <button class="icon-btn" type="button" id="plDlgClose" aria-label="Close"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+  </div>
+  <div class="tk-tools" id="tkTools"></div>
+  <div class="tk-bar">
+    <select id="plProject" aria-label="Project"></select>
+    <div class="seg" id="plWho"><button data-v="mine" class="on">Assigned to me</button><button data-v="all">All open</button></div>
+    <label class="tk-search"><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input id="plFilter" placeholder="Filter tickets" spellcheck="false"></label>
+  </div>
   <div class="pl-list" id="plList"></div>
-  <div class="row end"><span class="note" id="plPicked"></span><button class="btn" type="button" id="plImport">Add to board</button><button class="btn accent" type="button" id="plImportStart">Add and start</button></div>
+  <div class="tk-foot"><span class="note" id="plPicked"></span><span class="spacer"></span><button class="btn" type="button" id="plImport">Add to board</button><button class="btn accent" type="button" id="plImportStart">Add and start</button></div>
 </dialog>
 
-<dialog class="dlg" id="planePostDlg">
-  <h3>Post to Plane</h3>
+<dialog class="dlg tk-post" id="planePostDlg">
+  <h3 id="ppTitle">Post the result</h3>
   <p class="note" id="ppTarget"></p>
   <textarea id="ppText" rows="10"></textarea>
   <div class="row end"><button class="btn" type="button" id="ppCancel">Cancel</button><button class="btn accent" type="button" id="ppSend">Post comment</button></div>
