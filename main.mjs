@@ -335,7 +335,14 @@ async function startRun(cardId, text, images = [], mode, retried = false) {
 }
 
 // ---------- voice: local speech-to-text with whisper.cpp ----------
-const VOICE_MODEL = () => path.join(app.getPath('userData'), 'whisper', 'ggml-base.bin');
+// best model first: large-v3-turbo is far more accurate than base (names, code words, accents) and still fast on Apple silicon
+const VOICE_DIR = () => path.join(app.getPath('userData'), 'whisper');
+const VOICE_MODELS = ['ggml-large-v3-turbo-q5_0.bin', 'ggml-large-v3-turbo.bin', 'ggml-medium.bin', 'ggml-small.bin', 'ggml-base.bin'];
+const VOICE_BEST = { file: VOICE_MODELS[0], url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin', mb: 574 };
+const voiceModel = () => VOICE_MODELS.map((f) => path.join(VOICE_DIR(), f)).find((f) => fs.existsSync(f)) || null;
+// phrases whisper invents on silence or noise (it learned them from subtitles)
+const VOICE_JUNK = /^(thanks for watching!?|thank you for watching\.?|please subscribe.*|\.+|untertitel (im auftrag des zdf|der amara\.org-community|von stephanie geiges).*|copyright wdr.*)$/i;
+let voiceDl = null;
 function whisperBin() {
   for (const p of ['/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']) if (fs.existsSync(p)) return p;
   return null;
@@ -615,16 +622,44 @@ function ipc() {
   }));
 
   handle('theme:set', (t) => { nativeTheme.themeSource = t === 'light' || t === 'dark' ? t : 'system'; });
-  handle('voice:status', () => ({ bin: !!whisperBin(), model: fs.existsSync(VOICE_MODEL()) }));
+  handle('voice:status', () => { const m = voiceModel(); return { bin: !!whisperBin(), model: !!m, modelName: m ? path.basename(m) : null, best: m ? path.basename(m) === VOICE_BEST.file : false, mb: VOICE_BEST.mb, downloading: !!voiceDl }; });
   handle('voice:mic', async () => (process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone')));
-  handle('voice:transcribe', async (wavBytes) => {
-    const bin = whisperBin();
-    if (!bin || !fs.existsSync(VOICE_MODEL())) throw new Error('Voice is not set up yet.');
+  // fetch the accurate model once (about 570 MB), with progress for the settings pane
+  handle('voice:download', async () => {
+    if (voiceDl) return voiceDl;
+    voiceDl = (async () => {
+      const dest = path.join(VOICE_DIR(), VOICE_BEST.file), part = dest + '.part';
+      fs.mkdirSync(VOICE_DIR(), { recursive: true });
+      const res = await fetch(VOICE_BEST.url);
+      if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}).`);
+      const total = +res.headers.get('content-length') || VOICE_BEST.mb * 1e6; let got = 0, last = 0;
+      const out = fs.createWriteStream(part);
+      try {
+        for await (const chunk of res.body) {
+          got += chunk.length; if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+          if (Date.now() - last > 250) { last = Date.now(); toWindow('voice:progress', { got, total }); }
+        }
+        await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
+        fs.renameSync(part, dest); toWindow('voice:progress', { got: total, total, done: true });
+        return true;
+      } catch (e) { out.destroy(); fs.rmSync(part, { force: true }); throw e; }
+    })().finally(() => { voiceDl = null; });
+    return voiceDl;
+  });
+  handle('voice:transcribe', async (arg) => {
+    const { wav, prompt = '', lang = 'auto' } = arg instanceof Uint8Array ? { wav: arg } : arg || {};
+    const bin = whisperBin(), model = voiceModel();
+    if (!bin || !model) throw new Error('Voice is not set up yet.');
     const f = path.join(os.tmpdir(), `claude-board-${Date.now()}.wav`);
-    fs.writeFileSync(f, Buffer.from(wavBytes));
+    fs.writeFileSync(f, Buffer.from(wav));
     try {
-      const text = await new Promise((resolve, reject) => execFile(bin, ['-m', VOICE_MODEL(), '-f', f, '-l', 'auto', '-nt', '-np'], { timeout: 120000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))));
-      return text.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+      const args = ['-m', model, '-f', f, '-l', ['en', 'de'].includes(lang) ? lang : 'auto', '-nt', '-np', '-sns',
+        '-bs', '5', '-bo', '5', '-t', String(Math.min(8, Math.max(4, os.cpus().length - 2)))];
+      // the prompt primes whisper with this chat's words (project names, files, tech terms) so they come out spelled right
+      const p = String(prompt).replace(/\s+/g, ' ').trim().slice(-600); if (p) args.push('--prompt', p);
+      const text = await new Promise((resolve, reject) => execFile(bin, args, { timeout: 120000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))));
+      const clean = text.replace(/\[[^\]]*\]|\([^)]*(music|musik|applause|noise|silence|stille)[^)]*\)/gi, '').replace(/\s+/g, ' ').trim();
+      return VOICE_JUNK.test(clean) ? '' : clean;
     } finally { fs.rmSync(f, { force: true }); }
   });
   handle('app:info', () => ({ claude: CLAUDE, claudeVersion: CLAUDE_VERSION, version: app.getVersion(), userData: app.getPath('userData') }));

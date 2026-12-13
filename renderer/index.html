@@ -112,10 +112,17 @@
         <div class="quick" id="quick" hidden></div>
         <form class="composer" id="composer">
           <div class="attachments" id="attachments"></div>
+          <div class="voicebar" id="voiceBar" hidden>
+            <span class="vb-orb" aria-hidden="true"><i></i><i></i><svg viewBox="0 0 16 16"><rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/></svg></span>
+            <canvas id="voiceWave" aria-hidden="true"></canvas>
+            <span class="vb-time" id="voiceTime">0:00</span>
+            <button class="icon-btn sm vb-x" type="button" id="voiceCancel" title="Throw away (Esc)" aria-label="Cancel recording"><svg class="i" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+            <button class="vb-send" type="button" id="voiceDone" title="Send now (Enter) — or just pause" aria-label="Send now"><svg class="vb-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16"/></svg><svg class="i" viewBox="0 0 16 16"><path d="M8 13V3.5M4 7l4-4 4 4"/></svg></button>
+          </div>
           <textarea id="input" rows="3" placeholder="Message Claude…  Enter to send · Shift+Enter for a new line"></textarea>
           <div class="composer-row">
             <button class="icon-btn" type="button" id="attach" title="Attach images or files" aria-label="Attach"><svg class="i" viewBox="0 0 16 16"><path d="M12.5 7.5 8 12a3 3 0 0 1-4.2-4.2l4.6-4.6a2 2 0 0 1 2.8 2.8L6.6 10.6a1 1 0 0 1-1.4-1.4L9.5 5"/></svg></button>
-            <button class="icon-btn" type="button" id="mic" title="Speak your message" aria-label="Voice"><svg class="i" viewBox="0 0 16 16"><rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/></svg></button>
+            <button class="icon-btn" type="button" id="mic" title="Speak your message — press once, talk, pause to send (⌘⇧Space)" aria-label="Voice" aria-pressed="false"><svg class="i" viewBox="0 0 16 16"><rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/></svg></button>
             <button class="icon-btn" type="button" id="talk" title="Talk mode: Claude reads replies aloud and listens for your answer" aria-label="Talk mode"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 6v4h2.5l3.5 3V3L5 6z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg></button>
             <span class="note" id="voiceNote"></span>
             <span class="spacer"></span>
@@ -306,6 +313,14 @@
         <p class="lead">Speech is turned into text on this Mac with whisper.cpp. No audio leaves your computer. It understands German and English.</p>
         <p id="voiceState" class="note"></p>
         <div class="set-row"><div><b>Read replies aloud</b><p>In talk mode, Claude's replies are spoken with your Mac's voice. Long replies are summed up first. Nothing leaves your Mac except that short summary request.</p></div>
+        <div class="set-row"><div><b>Speech model</b><p id="vModelNote">Checking…</p><div class="vdl" id="vDl" hidden><i id="vDlBar"></i></div></div>
+          <button class="btn" type="button" id="vModelGet" hidden>Download</button></div>
+        <div class="set-row"><div><b>Language I speak</b><p>Pick one if you always speak the same language. Whisper makes fewer mistakes when it doesn't have to guess.</p></div>
+          <select id="sVoiceLang"><option value="auto">Automatic</option><option value="en">English</option><option value="de">German</option></select></div>
+        <div class="set-row"><div><b>When I stop talking</b><p>Press the mic once and talk. After a short pause your words are sent, or only put in the message box so you can check them first.</p></div>
+          <select id="sVoiceSend"><option value="auto">Send right away</option><option value="fill">Put text in the box</option></select></div>
+        <div class="set-row"><div><b>Words it should know</b><p>Names, products and terms you use a lot, separated by commas. The open chat's own words are added automatically.</p></div>
+          <input id="sVoiceWords" placeholder="Move2Pay, Flutter, Supabase, Tailscale"></div>
           <select id="sVoice"></select></div>
         <div class="set-row"><div><b>Speaking speed</b></div><input type="range" id="sRate" min="0.7" max="1.6" step="0.05"></div>
         <div class="row end"><button class="btn" type="button" id="sVoiceTest">Test voice</button></div>

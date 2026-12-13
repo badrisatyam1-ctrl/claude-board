@@ -244,7 +244,43 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 .composer.drop { border-color: var(--accent); background: var(--accent-soft); }
 .composer textarea { resize: none; border: 0; background: transparent; padding: 4px 6px; min-height: 56px; max-height: 240px; font-size: 14px; box-shadow: none !important; }
 .composer-row { display: flex; gap: 4px; align-items: center; }
-#mic.rec { background: var(--accent); color: var(--accent-ink); }
+#mic { position: relative; }
+#mic.rec { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 7px) var(--accent-soft); transition: box-shadow .08s linear; }
+#mic.rec::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1.5px solid var(--accent); animation: micRing 1.6s ease-out infinite; pointer-events: none; }
+@keyframes micRing { from { transform: scale(1); opacity: .7; } to { transform: scale(1.9); opacity: 0; } }
+
+/* voice take: live bars while you talk, a ripple while whisper writes, a ring that fills as the pause turns into "send" */
+.composer.voice textarea { display: none; }
+.composer.voice { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
+.composer.sent { animation: vbSent .45s ease-out; }
+@keyframes vbSent { 40% { transform: translateY(-3px); box-shadow: 0 0 0 6px var(--accent-soft), var(--shadow); } }
+.voicebar { display: flex; align-items: center; gap: 10px; user-select: none; min-height: 56px; padding: 4px 6px 4px 4px; color: var(--accent); animation: vbIn .25s cubic-bezier(.2, .8, .2, 1); }
+.voicebar[hidden] { display: none; }
+@keyframes vbIn { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+.vb-orb { position: relative; width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+  transform: scale(calc(1 + var(--lvl, 0) * .14)); transition: transform .08s linear; }
+.vb-orb svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; position: relative; }
+.vb-orb i { position: absolute; inset: 0; border-radius: 50%; background: var(--accent); opacity: .35; animation: vbPulse 1.8s ease-out infinite; }
+.vb-orb i + i { animation-delay: .9s; }
+@keyframes vbPulse { from { transform: scale(1); opacity: .35; } to { transform: scale(1.9); opacity: 0; } }
+#voiceWave { flex: 1; min-width: 0; height: 40px; display: block; }
+.vb-time { font: 500 12px/1 ui-monospace, Menlo, monospace; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
+.vb-x { color: var(--muted); }
+.vb-send { position: relative; width: 34px; height: 34px; flex: none; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); transition: transform .12s; }
+.vb-send:hover { transform: scale(1.06); }
+.vb-send .i { width: 15px; height: 15px; stroke-width: 1.8; }
+.vb-ring { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); transform: rotate(-90deg); pointer-events: none; }
+.vb-ring circle { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 100.6; stroke-dashoffset: calc(100.6 * (1 - var(--hold, 0))); opacity: calc(var(--hold, 0) * 4); transition: stroke-dashoffset .08s linear; }
+.composer[data-voice="start"] .vb-orb { opacity: .6; }
+.composer[data-voice="start"] .vb-orb i, .composer[data-voice="busy"] .vb-orb i + i { animation: none; opacity: 0; }
+.composer[data-voice="busy"] .vb-orb { transform: none; background: var(--accent-soft); color: var(--accent); }
+.composer[data-voice="busy"] .vb-orb svg { width: 15px; height: 15px; }
+.composer[data-voice="busy"] .vb-orb i:first-child { opacity: 1; background: none; border: 2.5px solid transparent; border-top-color: var(--accent); border-right-color: var(--accent); animation: vbSpin .8s linear infinite; }
+@keyframes vbSpin { to { transform: rotate(360deg); } }
+.composer[data-voice="busy"] .vb-send, .composer[data-voice="busy"] .vb-x, .composer[data-voice="busy"] .vb-time { visibility: hidden; }
+.composer[data-voice="busy"] #voiceNote, .composer[data-voice="listen"] #voiceNote { color: var(--accent); }
+.vdl { height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 8px; max-width: 320px; }
+.vdl i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .25s; }
 .attachments { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 4px; }
 .attachments:empty { display: none; }
 .att { position: relative; }

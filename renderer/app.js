@@ -551,6 +551,7 @@ function repoOptions(selected) {
 }
 
 async function openChat(cardId) {
+  if (rec) cancelRec('');
   const card = cardById(cardId); if (!card) return;
   if (openId && openId !== cardId) dropDraft(openId);
   for (const [id] of preview) if (id !== cardId) preview.delete(id);
@@ -599,6 +600,7 @@ function fillPeek(card) {
   ].join('');
 }
 function closeChat() {
+  if (rec) cancelRec('');
   if (openId) { preview.delete(openId); dropDraft(openId); }
   api.watchChat({}).catch(() => {}); $('#busyNote')?.remove();
   openId = null; sumState.sid = null; $('#chat').hidden = true; render();
@@ -882,54 +884,132 @@ function renderAttachments() {
 addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
 addEventListener('drop', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
 
-// ---------- voice (16 kHz mono WAV, transcribed on this Mac by whisper.cpp) ----------
-let rec = null;
+// ---------- voice: press the mic once, talk, pause — it is turned into text on this Mac (whisper.cpp) and sent ----------
+// 16 kHz mono; an adaptive voice detector ends the take after a pause, trims silence and evens out the volume before whisper hears it.
+const VOICE = { rate: 16000, block: 1024, pause: 1.6, holdFrom: 0.45, max: 120, waitFirst: 10 };
+let rec = null, voiceBusy = false;
+const voiceUI = (state, note) => {
+  const c = $('#composer'); c.classList.toggle('voice', !!state); c.dataset.voice = state || '';
+  $('#voiceBar').hidden = !state; $('#mic').classList.toggle('rec', state === 'listen');
+  $('#mic').setAttribute('aria-pressed', state === 'listen' ? 'true' : 'false');
+  if (note !== undefined) $('#voiceNote').textContent = note;
+  if (!state) { $('#mic').style.removeProperty('--lvl'); $('#voiceBar').style.setProperty('--hold', 0); }
+};
+// the chat's own words prime whisper, so names, files and tech terms come out spelled the way you mean them
+function voicePrompt() {
+  const card = cardById(openId), proj = B.projects.find((p) => p.id === card?.projectId);
+  const recent = $$('#messages > .msg.user, #messages > .msg.assistant').slice(-4).map((x) => x.dataset.raw || x.innerText).join(' ')
+    .replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[#*_>`|\[\]()]+/g, ' ').replace(/\s+/g, ' ').trim().slice(-320);
+  const words = String(B.settings.voiceWords || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  return [recent, card?.title && `Chat: ${card.title}.`, proj?.name && `Project: ${proj.name}.`, card?.cwd && `Folder: ${base(card.cwd)}.`,
+    `Words: Claude, Claude Code${words ? ', ' + words : ''}.`].filter(Boolean).join(' ');
+}
 async function startRec(auto = false) {
-  if (rec) return stopRec();
+  if (voiceBusy || $('#composer').dataset.voice === 'start') return;
+  if (rec) return finishRec(true);
+  voiceUI('start', 'Starting the microphone…');
   const st = await api.voiceStatus();
-  if (!st.bin || !st.model) { $('#voiceNote').textContent = 'Voice is not set up on this Mac.'; return; }
-  if (!(await api.mic())) { $('#voiceNote').textContent = 'Allow the microphone in System Settings → Privacy.'; return; }
+  if (!st.bin || !st.model) { voiceUI(null, 'Voice is not set up yet. Open Settings → Voice.'); return; }
+  if (!(await api.mic())) { voiceUI(null, 'Allow the microphone in System Settings → Privacy.'); return; }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-    const ctx = new AudioContext({ sampleRate: 16000 });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const ctx = new AudioContext({ sampleRate: VOICE.rate });
     const src = ctx.createMediaStreamSource(stream);
-    const proc = ctx.createScriptProcessor(4096, 1, 1);
-    const chunks = [];
-    const vad = { heard: false, quiet: 0, started: Date.now() };
+    const an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.6; src.connect(an);
+    const proc = ctx.createScriptProcessor(VOICE.block, 1, 1);
+    const r = rec = { stream, ctx, an, proc, chunks: [], speech: [], auto, t0: performance.now(), floor: 0, floorN: 0, run: 0, heard: false, quiet: 0, levels: [], raf: 0 };
     proc.onaudioprocess = (e) => {
-      const d = e.inputBuffer.getChannelData(0); chunks.push(new Float32Array(d));
-      if (!auto || !rec) return;
-      // hands-free: stop by itself after you finish speaking (1.4 s of quiet), or after 90 s
+      if (rec !== r) return;
+      const d = e.inputBuffer.getChannelData(0); r.chunks.push(new Float32Array(d));
       let sum = 0; for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
-      const rms = Math.sqrt(sum / d.length);
-      if (rms > 0.025) { vad.heard = true; vad.quiet = 0; } else if (vad.heard) vad.quiet += d.length / 16000;
-      if ((vad.heard && vad.quiet > 1.4) || Date.now() - vad.started > 90000 || (!vad.heard && Date.now() - vad.started > 12000)) stopRec();
+      const rms = Math.sqrt(sum / d.length), dt = d.length / VOICE.rate, t = r.chunks.length * dt;
+      r.levels.push(voiceLevel(rms)); if (r.levels.length > 400) r.levels.splice(0, r.levels.length - 400);
+      // learn the room's noise in the first 300 ms, then keep following it while you are quiet
+      if (t <= 0.3) { r.floor = (r.floor * r.floorN + Math.min(rms, 0.02)) / ++r.floorN; r.speech.push(false); return; }
+      const thr = Math.min(0.05, Math.max(0.01, r.floor * 3.2));
+      const loud = rms > thr; r.speech.push(loud);
+      if (loud) { r.run += dt; if (r.run >= 0.2) r.heard = true; if (r.heard) r.quiet = 0; }
+      else { r.run = Math.max(0, r.run - dt); r.floor = r.floor * 0.97 + Math.min(rms, 0.03) * 0.03; if (r.heard) r.quiet += dt; }
+      $('#voiceBar').style.setProperty('--hold', r.heard ? Math.min(1, Math.max(0, (r.quiet - VOICE.holdFrom) / (VOICE.pause - VOICE.holdFrom))).toFixed(3) : 0);
+      if (r.heard && r.quiet >= VOICE.pause) finishRec(true);
+      else if (t >= VOICE.max) finishRec(true);
+      else if (!r.heard && t >= VOICE.waitFirst) cancelRec(auto ? 'Talk mode is ready when you are: press the mic.' : 'I didn’t hear anything. Press the mic and try again.');
     };
     src.connect(proc); proc.connect(ctx.destination);
-    rec = { stream, ctx, proc, chunks, auto };
-    $('#mic').classList.add('rec'); $('#voiceNote').textContent = auto ? 'Listening… just talk, I send when you pause.' : 'Listening… click the mic again to finish.';
-  } catch { $('#voiceNote').textContent = 'Could not use the microphone.'; }
+    voiceUI('listen', auto ? 'Listening… just talk, I send when you pause.' : B.settings.voiceSend === 'fill' ? 'Listening… pause when you’re done.' : 'Listening… pause when you’re done and I’ll send it.');
+    drawWave(r);
+  } catch { rec = null; voiceUI(null, 'Could not use the microphone.'); }
 }
-$('#mic').onclick = () => startRec(false);
-async function stopRec() {
-  const { stream, ctx, proc, chunks, auto } = rec; rec = null;
-  proc.disconnect(); stream.getTracks().forEach((t) => t.stop()); await ctx.close();
-  $('#mic').classList.remove('rec'); $('#voiceNote').textContent = 'Turning speech into text…';
-  const n = chunks.reduce((a, c) => a + c.length, 0);
-  if (n < 16000 * 0.4) { $('#voiceNote').textContent = 'Too short, try again.'; return; }
-  if (auto && !chunks.some((c) => c.some((x) => Math.abs(x) > 0.05))) { $('#voiceNote').textContent = 'Talk mode is listening when you are ready: press the mic.'; return; }
+// live bars that follow your voice; while whisper works they ripple
+const voiceLevel = (rms) => Math.min(1, Math.max(0, (20 * Math.log10(rms + 1e-6) + 58) / 46));
+function drawWave(r) {
+  const cv = $('#voiceWave'), g = cv.getContext('2d'), buf = new Float32Array(512);
+  const tick = () => {
+    const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+    if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+    const bars = Math.max(8, Math.floor(w / 5));
+    let lvl = 0;
+    if (rec === r) {
+      r.an.getFloatTimeDomainData(buf); let s = 0; for (const x of buf) s += x * x;
+      lvl = voiceLevel(Math.sqrt(s / buf.length));
+      $('#mic').style.setProperty('--lvl', lvl.toFixed(3)); $('#voiceBar').style.setProperty('--lvl', lvl.toFixed(3));
+      const secs = Math.floor((performance.now() - r.t0) / 1000); $('#voiceTime').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    } else if (!voiceBusy) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = getComputedStyle(cv).color;
+    const lv = r.levels.slice(-bars), now = performance.now() / 1000, pad = bars - lv.length;
+    for (let i = 0; i < bars; i++) {
+      const v = i < pad ? 0 : lv[i - pad];
+      let bh = 3 + v * (h - 4);
+      if (voiceBusy) bh = 3 + (h - 6) * (0.15 + 0.5 * Math.max(0, Math.sin(now * 5 - i * 0.32)) ** 3) * (0.5 + 0.5 * (v || 0.4));
+      g.globalAlpha = i < pad ? 0.25 : 0.35 + 0.65 * Math.min(1, (i - pad + 6) / 12);
+      const x = i * 5 + 1, y = (h - bh) / 2;
+      g.beginPath(); g.roundRect(x, y, 3, bh, 1.5); g.fill();
+    }
+    r.raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function stopStream(r) { r.proc.disconnect(); r.stream.getTracks().forEach((t) => t.stop()); r.ctx.close().catch(() => {}); }
+function cancelRec(note = '') {
+  const r = rec; if (!r) return; rec = null; stopStream(r); cancelAnimationFrame(r.raf); voiceUI(null, note);
+}
+async function finishRec(send) {
+  const r = rec; if (!r) return; rec = null; stopStream(r);
+  const { chunks, speech, auto } = r;
+  if (!r.heard && !speech.some(Boolean)) { cancelAnimationFrame(r.raf); voiceUI(null, auto ? 'Talk mode is ready when you are: press the mic.' : 'I didn’t hear anything. Try again a little louder.'); return; }
+  // keep only the spoken part (plus a little air), and lift quiet voices to a steady level
+  const first = Math.max(0, speech.indexOf(true) - 6), last = Math.min(chunks.length, speech.lastIndexOf(true) + 8);
+  const pcm = chunks.slice(first, last); const n = pcm.reduce((a, c) => a + c.length, 0);
+  if (n < VOICE.rate * 0.4) { cancelAnimationFrame(r.raf); voiceUI(null, 'Too short, try again.'); return; }
+  let peak = 0; for (const c of pcm) for (let i = 0; i < c.length; i++) peak = Math.max(peak, Math.abs(c[i]));
+  const gain = peak > 0 ? Math.min(6, 0.9 / peak) : 1;
   const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  let o = 44; for (const c of chunks) for (let i = 0; i < c.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 0x7fff, true);
+  v.setUint32(24, VOICE.rate, true); v.setUint32(28, VOICE.rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  let o = 44; for (const c of pcm) for (let i = 0; i < c.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, c[i] * gain)) * 0x7fff, true);
+  voiceBusy = true; voiceUI('busy', 'Turning speech into text…'); $('#voiceBar').style.setProperty('--hold', 0);
+  const cardAtStart = openId;
   try {
-    const text = await api.transcribe(new Uint8Array(buf));
-    const t = $('#input'); t.value += (t.value && !t.value.endsWith(' ') ? ' ' : '') + text; t.focus();
-    $('#voiceNote').textContent = text ? '' : 'Did not catch that.';
-    if (auto && text && talk.on) $('#composer').requestSubmit();
-  } catch (e) { $('#voiceNote').textContent = 'Voice failed: ' + cleanErr(e); }
+    const text = await api.transcribe({ wav: new Uint8Array(buf), prompt: voicePrompt(), lang: B.settings.voiceLang || 'auto' });
+    voiceBusy = false; cancelAnimationFrame(r.raf);
+    if (openId !== cardAtStart) { voiceUI(null, ''); return; }
+    if (!text) { voiceUI(null, 'Did not catch that. Try again.'); return; }
+    const t = $('#input'); t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + text;
+    const autoSend = auto ? talk.on : send && B.settings.voiceSend !== 'fill';
+    if (autoSend && !runs[openId]) { voiceUI(null, ''); $('#composer').classList.add('sent'); setTimeout(() => $('#composer').classList.remove('sent'), 500); $('#composer').requestSubmit(); }
+    else { voiceUI(null, autoSend ? 'Claude is still working. Your words are in the box, send when ready.' : ''); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  } catch (e) { voiceBusy = false; cancelAnimationFrame(r.raf); voiceUI(null, 'Voice failed: ' + cleanErr(e)); }
 }
+$('#mic').onclick = () => startRec(false);
+$('#voiceDone').onclick = () => finishRec(true);
+$('#voiceCancel').onclick = () => cancelRec('');
+// Esc drops the take (before Esc closes the chat); ⌘⇧Space starts or ends one
+addEventListener('keydown', (e) => {
+  if (rec && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancelRec(''); }
+  else if (rec && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); finishRec(true); }
+  else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'Space' && openId && !$('dialog[open]')) { e.preventDefault(); startRec(false); }
+}, true);
 
 // ---------- devices: live simulator / emulator screens you can tap, swipe and type on ----------
 let devGen = 0, devBuilt = false, devTimer = null;
@@ -1282,7 +1362,7 @@ function showPane(pane) {
   if (pane === 'accounts') refreshAccounts();
   if (pane === 'phone') drawPhone();
   if (pane === 'updates') api.updateStatus().then(drawUpdate);
-  if (pane === 'voice') api.voiceStatus().then((s) => { $('#voiceState').textContent = s.bin && s.model ? 'Voice is ready. Click the microphone in any chat.' : 'Voice is not set up: whisper.cpp or its model is missing.'; });
+  if (pane === 'voice') drawVoiceModel();
   if (pane === 'notifications') drawNotif();
 }
 function drawSettings() {
@@ -2062,7 +2142,7 @@ async function speakLastReply(card) {
 }
 $('#talk').onclick = () => {
   talk.on = !talk.on; $('#talk').classList.toggle('on', talk.on);
-  if (!talk.on) { speechSynthesis.cancel(); if (rec?.auto) stopRec(); $('#voiceNote').textContent = ''; return; }
+  if (!talk.on) { speechSynthesis.cancel(); if (rec?.auto) cancelRec(); $('#voiceNote').textContent = ''; return; }
   $('#voiceNote').textContent = 'Talk mode on: replies are read aloud, then I listen for your answer.';
   if (!runs[openId]) startRec(true);
 };
@@ -2073,10 +2153,32 @@ function drawVoices() {
   $('#sVoice').value = B.settings.voice || ''; $('#sRate').value = B.settings.voiceRate || 1.05;
 }
 speechSynthesis.onvoiceschanged = () => { if ($('#setDlg').open) drawVoices(); };
+  $('#sVoiceLang').value = B.settings.voiceLang || 'auto'; $('#sVoiceSend').value = B.settings.voiceSend || 'auto'; $('#sVoiceWords').value = B.settings.voiceWords || '';
 $('#sVoice').onchange = () => { B.settings.voice = $('#sVoice').value; persist(); };
 $('#sRate').onchange = () => { B.settings.voiceRate = +$('#sRate').value; persist(); };
 $('#sVoiceTest').onclick = () => speak('Hi! This is how Claude Board reads replies aloud. Hallo, so klingt es auf Deutsch.');
 const _showPane = showPane;
+async function drawVoiceModel() {
+  const s = await api.voiceStatus();
+  $('#voiceState').textContent = !s.bin ? 'Voice needs whisper.cpp: run “brew install whisper-cpp” in Terminal.' : s.model ? 'Voice is ready. Press the mic in any chat, talk, and pause.' : 'Almost ready: download the speech model below.';
+  $('#vModelNote').textContent = s.downloading ? 'Downloading the accurate model…'
+    : s.best ? 'Whisper large-v3 turbo: the accurate one. Runs on this Mac.'
+    : s.model ? `Using ${s.modelName.replace(/^ggml-|\.bin$/g, '')}, which mishears more often. Get the accurate model (about ${s.mb} MB, once).`
+    : `The accurate model is about ${s.mb} MB and downloads once.`;
+  $('#vModelGet').hidden = s.best || s.downloading; $('#vDl').hidden = !s.downloading;
+}
+$('#vModelGet').onclick = async () => {
+  $('#vModelGet').hidden = true; $('#vDl').hidden = false; $('#vDlBar').style.width = '0%'; $('#vModelNote').textContent = 'Downloading the accurate model…';
+  try { await api.voiceDownload(); toast('The accurate speech model is ready.'); } catch (e) { toast('Download failed: ' + cleanErr(e)); }
+  drawVoiceModel();
+};
+api.onVoiceProgress(({ got, total, done }) => {
+  $('#vDlBar').style.width = `${Math.round((got / total) * 100)}%`;
+  if (!done) $('#vModelNote').textContent = `Downloading the accurate model… ${Math.round(got / 1e6)} of ${Math.round(total / 1e6)} MB`;
+});
+$('#sVoiceLang').onchange = () => { B.settings.voiceLang = $('#sVoiceLang').value; persist(); };
+$('#sVoiceSend').onchange = () => { B.settings.voiceSend = $('#sVoiceSend').value; persist(); };
+$('#sVoiceWords').onchange = () => { B.settings.voiceWords = $('#sVoiceWords').value.trim(); persist(); };
 showPane = function (pane) { _showPane(pane); if (pane === 'plane') drawPlaneSettings(); if (pane === 'voice') drawVoices(); };
 const shellWait = setInterval(() => { if (!B) return; clearInterval(shellWait); drawPlaneSettings(); }, 150);
 

@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('board', {
   voiceStatus: call('voice:status'),
   mic: call('voice:mic'),
   transcribe: call('voice:transcribe'),
+  voiceDownload: call('voice:download'),
+  onVoiceProgress: on('voice:progress'),
   daily: call('daily:run'),
   updateClaude: call('claude:update'),
   closeBrowser: call('browser:close'),
