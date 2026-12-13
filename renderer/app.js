@@ -1758,8 +1758,8 @@ async function loadChanges() {
   const live = chg.list.filter((f) => f.root && f.status !== 'committed');
   const outside = chg.list.filter((f) => !f.root);
   const adds = live.reduce((a, f) => a + f.adds, 0), dels = live.reduce((a, f) => a + f.dels, 0);
-  $('#chgSum').textContent = live.length ? `${live.length} file${live.length === 1 ? '' : 's'} · +${adds} −${dels}${chg.list.length - live.length - outside.length > 0 ? ` · ${chg.list.length - live.length - outside.length} already committed` : ''}${outside.length ? ` · ${outside.length} outside git` : ''}` : 'Nothing left to review: everything is committed.';
-  const el = $('#chgFiles'); el.innerHTML = '';
+  $('#chgSum').textContent = live.length ? `${live.length} file${live.length === 1 ? '' : 's'} · +${adds} −${dels}${chg.list.length - live.length - outside.length > 0 ? ` · ${chg.list.length - live.length - outside.length} already committed` : ''}${outside.length ? ` · ${outside.length} outside git` : ''}` : chg.list.length ? 'Nothing left to review: everything is committed.' : '';
+  const el = $('#chgFiles'); el.innerHTML = chg.list.length ? '' : '<p class="note">No files.</p>';
   for (const f of chg.list) {
     const r = document.createElement('div'); r.className = 'chg-file' + (chg.sel === f.file ? ' on' : '');
     const st = f.status === 'committed' ? 'committed' : f.kept ? 'kept' : f.status;
@@ -1774,7 +1774,7 @@ async function loadChanges() {
 function loadChangesView() {
   $$('#chgFiles .chg-file').forEach((r, i) => r.classList.toggle('on', chg.list[i]?.file === chg.sel));
   const f = chg.list.find((x) => x.file === chg.sel), el = $('#chgDiff');
-  if (!f) { el.innerHTML = '<p class="note" style="padding:14px">Pick a file.</p>'; return; }
+  if (!f) { el.innerHTML = `<p class="note" style="padding:14px">${chg.list.length ? 'Pick a file.' : 'Claude has not changed any files in this chat.'}</p>`; return; }
   const can = f.root && f.status !== 'committed';
   el.innerHTML = `<div class="bar"><b title="${esc(f.file)}">${esc(f.rel)}</b>${can && !f.kept ? '<button class="btn sm accent" data-a="keep">Keep</button>' : ''}${can ? '<button class="btn sm ghost danger-text" data-a="undo">Undo</button>' : ''}</div><pre></pre>`;
   const pre = el.querySelector('pre');

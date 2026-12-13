@@ -209,6 +209,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 .props select:hover { background: var(--hover); }
 .branch-line { padding: 0 16px 10px; display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .branch-line:empty { padding-bottom: 0; }
+.branch-line .chip { max-width: 100%; }
 .messages { flex: 1; overflow-y: auto; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
 .msg { max-width: 100%; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; background: var(--hover); color: var(--ink); padding: 9px 13px; border-radius: 14px 14px 4px 14px; max-width: 88%; white-space: pre-wrap; border: 1px solid var(--line); }
@@ -255,14 +256,18 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 .dlg { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); width: min(600px, 92vw); padding: 20px; box-shadow: var(--shadow-lg); }
 .dlg::backdrop { background: light-dark(#10182840, #00000090); backdrop-filter: blur(2px); }
 .dlg h2 { margin: 0 0 12px; font-size: 16px; }
+.dlg h3 { margin: 0 0 6px; font-size: 16px; }
 .dlg form { display: grid; gap: 10px; }
 .dlg label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
 .dlg .big { font-size: 17px; font-weight: 600; border: 0; padding: 4px 0; background: transparent; box-shadow: none !important; }
-.dlg textarea { min-height: 120px; resize: vertical; }
+.dlg textarea { min-height: 120px; resize: vertical; width: 100%; }
+/* a label that only holds text (e.g. "Repositories (sub-projects)") stays on one line */
+.dlg label:not(:has(input, select, textarea)) { display: block; }
 .dlg-props { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
 .dlg-props select { width: 100%; }
 .dlg-actions { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
 .dlg .row { display: flex; gap: 8px; } .dlg .row input { flex: 1; }
+.dlg .row:has(> input) > .btn { height: auto; min-height: 30px; }
 .two { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
 .swatches { display: flex; gap: 7px; flex-wrap: wrap; }
 .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 2px var(--bg); }
@@ -286,7 +291,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-top: 1px solid var(--line); }
 .set-row p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 .set-row b { font-weight: 600; }
-.close-x { position: absolute; top: 12px; right: 12px; }
+.close-x { position: absolute; top: 16px; right: 16px; }
 .acct-list { display: grid; gap: 8px; margin-bottom: 12px; }
 .acct-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 .acct-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -620,7 +625,10 @@ body.resizing .resizer.active { pointer-events: auto; }
 
 /* ---------- review changes ---------- */
 .dlg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.chg-dlg { width: min(1180px, 94vw); height: min(780px, 88vh); padding: 16px; }
+.dlg.chg-dlg { width: min(1180px, 94vw); height: min(780px, 88vh); padding: 18px 20px 14px; }
+.chg-dlg .dlg-head { margin-bottom: 14px; min-height: 30px; }
+.chg-dlg .dlg-head b { font-size: 15px; }
+.chg-files .note { padding: 8px; margin: 0; }
 .chg-dlg[open] { display: flex; flex-direction: column; }
 .chg-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px 1fr; gap: 12px; }
 .chg-files { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
