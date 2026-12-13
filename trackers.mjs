@@ -72,6 +72,8 @@ function stepToward(states, cur, step) {
   if (closer.length) return closer.find((s) => s.type === 'started' && !HINT.review.test(s.name)) || closer.find((s) => s.type === 'started') || closer[0];
   // nothing closer: a sideways step inside "in progress" (In Progress → Code Review on the way to Done)
   if (step === 'done' && cur?.type === 'started') return open.find((s) => s.type === 'started' && HINT.review.test(s.name)) || open.find((s) => s.type === 'started') || null;
+  // reopening: many workflows only lead from Done back to To Do (Done → To Do → In Progress)
+  if (['done', 'cancel'].includes(cur?.type) && step !== 'done') return open.find((s) => s.type === 'todo') || null;
   return null;
 }
 const GROUP = { backlog: 'backlog', triage: 'backlog', unstarted: 'todo', started: 'started', completed: 'done', cancelled: 'cancel', canceled: 'cancel' };
