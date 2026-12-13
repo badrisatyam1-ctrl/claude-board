@@ -55,6 +55,25 @@ export function pickState(states, current, step) {
   else pick = pool.find((s) => HINT[step].test(s.name)) || pool[0];
   return current && pick.id === current.id ? null : pick;
 }
+// Is a ticket already where a step wants it? (when no transition to the target is open)
+const STEP_NAME = { todo: 'To Do', started: 'In Progress', review: 'In Review', done: 'Done' };
+function fitsStep(cur, step) {
+  if (!cur) return false;
+  if (step === 'todo') return ['backlog', 'todo'].includes(cur.type);
+  if (step === 'done') return ['done', 'cancel'].includes(cur.type);
+  return cur.type === 'started' && (step === 'review' || !HINT.review.test(cur.name)); // review: started is the closest a workflow without a review state gets
+}
+// One step on the way to a state that isn't directly reachable: the open state that gets
+// closer (To Do → In Progress → Done), preferring In Progress over review states.
+function stepToward(states, cur, step) {
+  const rank = { backlog: 0, todo: 0, started: 1, done: 2, cancel: 2 }, want = { todo: 0, started: 1, review: 1, done: 2 }[step], from = rank[cur?.type] ?? 0;
+  const open = states.filter((s) => !CANCEL.test(s.name) && s.type !== 'cancel'), gap = (s) => Math.abs(want - rank[s.type]);
+  const closer = open.filter((s) => gap(s) < Math.abs(want - from));
+  if (closer.length) return closer.find((s) => s.type === 'started' && !HINT.review.test(s.name)) || closer.find((s) => s.type === 'started') || closer[0];
+  // nothing closer: a sideways step inside "in progress" (In Progress → Code Review on the way to Done)
+  if (step === 'done' && cur?.type === 'started') return open.find((s) => s.type === 'started' && HINT.review.test(s.name)) || open.find((s) => s.type === 'started') || null;
+  return null;
+}
 const GROUP = { backlog: 'backlog', triage: 'backlog', unstarted: 'todo', started: 'started', completed: 'done', cancelled: 'cancel', canceled: 'cancel' };
 
 const providers = {
@@ -175,16 +194,31 @@ const providers = {
         },
         // v2 takes plain text on both Cloud and Server
         comment: (p, id, text) => http('Jira', `${base}/rest/api/2/issue/${encodeURIComponent(id)}/comment`, { method: 'POST', headers, body: { body: text }, auth: 'API token' }),
-        // Jira only moves along its workflow: pick among the transitions open from the current status
+        // Jira only moves along its workflow: pick among the transitions open from the current status.
+        // When the target isn't one step away (To Do → Done with no direct transition), walk there
+        // through the states in between, In Progress first, at most 3 steps.
         async move(p, id, step) {
           const k = encodeURIComponent(id), v2 = (x) => http('Jira', `${base}/rest/api/2/${x}`, { headers, auth: 'API token' });
           const CAT = { new: 'todo', indeterminate: 'started', done: 'done' };
-          const [issue, tr] = await Promise.all([v2(`issue/${k}?fields=status`), v2(`issue/${k}/transitions`)]);
-          const st = issue.fields?.status || {};
-          const list = (tr.transitions || []).filter((t) => t.to).map((t) => ({ id: t.to.id, name: t.to.name, type: CAT[t.to.statusCategory?.key] || 'todo', tid: t.id }));
-          const to = pickState(list, { id: st.id, name: st.name || '', type: CAT[st.statusCategory?.key] || 'todo' }, step); if (!to) return null;
-          await http('Jira', `${base}/rest/api/2/issue/${k}/transitions`, { method: 'POST', headers, body: { transition: { id: to.tid } }, auth: 'API token' });
-          return to.name;
+          const seen = new Set(); let moved = null;
+          for (let hop = 0; hop < 3; hop++) {
+            const [issue, tr] = await Promise.all([v2(`issue/${k}?fields=status`), v2(`issue/${k}/transitions`)]);
+            const st = issue.fields?.status || {}, cur = { id: st.id, name: st.name || '', type: CAT[st.statusCategory?.key] || 'todo' };
+            seen.add(cur.id);
+            const list = (tr.transitions || []).filter((t) => t.to).map((t) => ({ id: t.to.id, name: t.to.name, type: CAT[t.to.statusCategory?.key] || 'todo', tid: t.id }));
+            const go = (to) => http('Jira', `${base}/rest/api/2/issue/${k}/transitions`, { method: 'POST', headers, body: { transition: { id: to.tid } }, auth: 'API token' });
+            const to = pickState(list, cur, step);
+            if (to) {
+              await go(to);
+              if (step === 'review' && !HINT.review.test(to.name) && hop < 2) { moved = to.name; continue; } // got to In Progress: one more step to a review state, if the workflow has one
+              return to.name;
+            }
+            if (fitsStep(cur, step)) return moved;
+            const via = stepToward(list.filter((x) => !seen.has(x.id)), cur, step);
+            if (!via) throw new Error(`Jira has no way to move ${id} from “${cur.name}” to ${STEP_NAME[step]}. Move it by hand in Jira.`);
+            await go(via); moved = via.name;
+          }
+          return moved;
         },
         async status(p, id) {
           const st = (await http('Jira', `${base}/rest/api/2/issue/${encodeURIComponent(id)}?fields=status,resolution`, { headers, auth: 'API token' })).fields || {};
