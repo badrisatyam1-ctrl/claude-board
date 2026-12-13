@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:">
 <title>Claude Board</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -163,6 +163,7 @@
 </dialog>
 
 <!-- project -->
+<dialog class="img-view" id="imgView"><img id="imgViewImg" alt="Full size"></dialog>
 <dialog class="dlg" id="projDlg">
   <form method="dialog" id="projForm">
     <h2 id="projHeading">New project</h2>

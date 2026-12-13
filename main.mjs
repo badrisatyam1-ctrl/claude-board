@@ -567,6 +567,14 @@ function ipc() {
   });
   handle('open:external', (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
   handle('open:folder', (p) => { if (p && fs.existsSync(p)) shell.openPath(p); });
+  handle('home:dir', () => HOME);
+  // pictures Claude links in a reply (screenshots it saved, images in the repo); desktop only, images only
+  handle('file:image', (p) => {
+    const f = path.resolve(String(p || '').replace(/^~(?=\/|$)/, HOME));
+    const type = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' }[path.extname(f).toLowerCase()];
+    if (!type) return null;
+    try { const st = fs.statSync(f); if (!st.isFile() || st.size > 20e6) return null; return `data:${type};base64,${fs.readFileSync(f).toString('base64')}`; } catch { return null; }
+  });
 
   handle('account:add', (name) => {
     const id = 'a_' + crypto.randomUUID().slice(0, 8);
@@ -756,6 +764,10 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   if (process.env.CB_DEBUG) win.webContents.on('console-message', (e) => console.log('RENDERER', e.level, e.message, e.lineNumber));
+  // test only: replay a made-up conversation into one card
+  if (process.env.CB_SHOT && process.env.CB_FAKE_EVENTS) win.webContents.once('did-finish-load', () => setTimeout(() => {
+    for (const m of JSON.parse(fs.readFileSync(process.env.CB_FAKE_EVENTS, 'utf8'))) toWindow('chat:event', { cardId: process.env.CB_FAKE_CARD, m });
+  }, 4500));
   if (process.env.CB_SHOT && process.env.CB_FAKE_LIMIT) win.webContents.once('did-finish-load', () => setTimeout(() => toWindow('limit:hit', JSON.parse(process.env.CB_FAKE_LIMIT)), 1500));
   if (process.env.CB_SHOT) win.webContents.once('did-finish-load', () => setTimeout(async () => {
     if (process.env.CB_EVAL) { try { fs.writeFileSync(process.env.CB_SHOT + '.json', JSON.stringify(await win.webContents.executeJavaScript(process.env.CB_EVAL))); } catch (e) { fs.writeFileSync(process.env.CB_SHOT + '.json', String(e)); } }

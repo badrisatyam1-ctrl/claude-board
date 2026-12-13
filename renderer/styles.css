@@ -824,3 +824,35 @@ body.resizing .resizer.active { pointer-events: auto; }
 .set-row .row .btn { white-space: nowrap; }
 .pic-side label { display: flex; gap: 8px; align-items: baseline; margin: 0; }
 .pic-side label .note { font-weight: 400; }
+
+/* chat messages, Claude Code style */
+.msg.assistant h3, .msg.assistant h4, .msg.assistant h5, .msg.assistant h6 { margin: 14px 0 6px; line-height: 1.35; }
+.msg.assistant h3 { font-size: 15px; } .msg.assistant h4 { font-size: 14px; } .msg.assistant h5, .msg.assistant h6 { font-size: 13px; }
+.msg.assistant ol { margin: 4px 0 8px; padding-left: 22px; }
+.msg.assistant li { margin: 2px 0; }
+.msg.assistant li .sub { margin: 2px 0 0 4px; }
+.msg.assistant blockquote { margin: 6px 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.msg.assistant blockquote p { margin: 0 0 4px; }
+.msg.assistant hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.msg a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); cursor: pointer; overflow-wrap: anywhere; }
+.msg a:hover { border-bottom-color: var(--accent); }
+.msg a code { color: var(--accent); }
+.md-table { overflow-x: auto; margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 8px; }
+.md-table table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.md-table th, .md-table td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.md-table th { background: var(--hover); font-weight: 600; }
+.md-table tr:last-child td { border-bottom: 0; }
+.code-block { position: relative; margin: 6px 0 10px; }
+.code-block pre { margin: 0; }
+.code-lang { position: absolute; top: 6px; left: 10px; font-size: 10.5px; color: var(--muted); text-transform: lowercase; }
+.code-block:has(.code-lang) pre { padding-top: 24px; }
+.code-copy { position: absolute; top: 5px; right: 6px; opacity: 0; border: 1px solid var(--line); background: var(--card); color: var(--muted); border-radius: 6px; font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.code-block:hover .code-copy { opacity: 1; }
+.md-img { display: block; max-width: min(100%, 520px); max-height: 360px; border-radius: 8px; border: 1px solid var(--line); margin: 6px 0; cursor: zoom-in; object-fit: contain; background: var(--canvas); }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; margin: -2px 0 4px; }
+.shot { max-width: min(100%, 420px); max-height: 300px; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; object-fit: contain; background: var(--canvas); box-shadow: var(--shadow); }
+.msg.user img { cursor: zoom-in; }
+.img-view { border: 0; padding: 0; background: transparent; max-width: 94vw; max-height: 94vh; cursor: zoom-out; }
+.img-view::backdrop { background: rgba(0, 0, 0, .78); }
+.img-view img { display: block; max-width: 94vw; max-height: 94vh; border-radius: 10px; }
+.img-view:focus, .img-view:focus-visible, .img-view img:focus { outline: none; }

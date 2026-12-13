@@ -41,6 +41,7 @@ let B = null;               // board state (projects, cards, accounts, settings)
 let sessions = [];
 let runs = {};              // cardId -> 'running' | 'waiting'
 let openId = null;
+let HOME_DIR = '';
 let attachments = [];       // [{kind:'image', type, data, url} | {kind:'file', path}]
 let streamEl = null, streamText = '';
 let view = 'board', repoFilter = null, trayScope = 'project';
@@ -104,27 +105,103 @@ function adopt(card) {
   return real;
 }
 
-// tiny markdown (escaped first, so only our own tags come out)
+// markdown like Claude Code shows it (escaped first, so only our own tags come out)
+// links show a short label and open in the browser; file links open the file; images and screenshots show inline
+function shortUrl(u) {
+  try {
+    const x = new URL(u.replace(/&amp;/g, '&'));
+    let rest = x.pathname === '/' ? '' : x.pathname.replace(/\/$/, '');
+    if (rest.length > 36) { const parts = rest.split('/').filter(Boolean); rest = '/…/' + (parts.pop() || '').slice(0, 28); }
+    if (x.search || x.hash) rest += '…';
+    return esc(x.host.replace(/^www\./, '') + rest);
+  } catch { return u.length > 48 ? u.slice(0, 47) + '…' : u; }
+}
+const isWebUrl = (u) => /^https?:\/\//i.test(u);
+const looksLikePath = (u) => /^(\/|~\/|\.{1,2}\/|[\w@.-]+\/)[^\s]*$/.test(u) || /^[\w@.-]+\.\w{1,8}(:\d+)?$/.test(u);
+function linkHtml(label, target) {
+  const t = target.trim();
+  if (isWebUrl(t)) return `<a href="${t}" data-ext="1" title="${t}">${label === t ? shortUrl(t) : label}</a>`;
+  if (looksLikePath(t.replace(/&amp;/g, '&'))) return `<a href="#" data-file="${t}" title="${t}">${label}</a>`;
+  return label;
+}
+function imgHtml(alt, src) {
+  const t = src.trim();
+  if (isWebUrl(t) || t.startsWith('data:image/')) return `<img class="md-img" src="${t}" alt="${alt}" loading="lazy">`;
+  if (looksLikePath(t.replace(/&amp;/g, '&'))) return `<img class="md-img" data-local="${t}" alt="${alt}">`;
+  return alt;
+}
 function md(src) {
   const blocks = [];
-  let s = String(src ?? '').replace(/```(\w*)\n?([\s\S]*?)```/g, (_, _l, code) => { blocks.push(code); return `\u0000${blocks.length - 1}\u0000`; });
+  let s = String(src ?? '').replace(/```([\w+#.-]*)[^\n]*\n?([\s\S]*?)(```|$)/g, (_, lang, code) => { blocks.push({ lang, code: code.replace(/\n$/, '') }); return `\u0000${blocks.length - 1}\u0000`; });
   s = esc(s);
-  const inline = (t) => t
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" data-ext="1">$1</a>');
-  const out = []; let list = null;
-  for (const line of s.split('\n')) {
-    const h = line.match(/^(#{1,4})\s+(.*)/), li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
-    if (li) { (list ||= []).push(`<li>${inline(li[1])}</li>`); continue; }
-    if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; }
-    if (h) out.push(`<h3>${inline(h[2])}</h3>`);
-    else if (/^\u0000\d+\u0000$/.test(line.trim())) out.push(line.trim());
+  const inline = (t) => {
+    const keep = []; const put = (h) => { keep.push(h); return `\u0001${keep.length - 1}\u0001`; };
+    t = t.replace(/`([^`]+)`/g, (_, c) => {
+      const raw = c.replace(/&amp;/g, '&');
+      if (isWebUrl(c)) return put(`<a href="${c}" data-ext="1" title="${c}"><code>${shortUrl(c)}</code></a>`);
+      if (/^(\/|~\/)[^\s]+$/.test(raw) || /^[\w@.-]+(\/[\w@.-]+)+(:\d+)?$/.test(raw)) return put(`<a href="#" data-file="${c}" title="${c}"><code>${c}</code></a>`);
+      return put(`<code>${c}</code>`);
+    });
+    t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^)]*&quot;)?\)/g, (_, a, u) => put(imgHtml(a, u)));
+    t = t.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^)]*&quot;)?\)/g, (_, l, u) => put(linkHtml(l, u)));
+    t = t.replace(/&lt;(https?:\/\/[^\s&]+)&gt;/g, (_, u) => put(linkHtml(u, u)));
+    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<]*[^\s<.,;:!?)'\]])/g, (_, pre, u) => pre + put(linkHtml(u, u)));
+    t = t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/__([^_]+)__/g, '<b>$1</b>')
+      .replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>')
+      .replace(/~~([^~]+)~~/g, '<s>$1</s>');
+    return t.replace(/\u0001(\d+)\u0001/g, (_, i) => keep[+i]);
+  };
+  const lines = s.split('\n'), out = [];
+  let list = null, quote = null;
+  const flush = () => {
+    if (list) { out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ''}>${list.items.map((x) => `<li>${x}</li>`).join('')}</${list.tag}>`); list = null; }
+    if (quote) { out.push(`<blockquote>${quote.map((q) => `<p>${inline(q)}</p>`).join('')}</blockquote>`); quote = null; }
+  };
+  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\u0000\d+\u0000$/.test(line.trim())) { flush(); out.push(line.trim()); continue; }
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] || '')) {
+      flush();
+      const head = cells(line), rows = []; i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
+      i--;
+      out.push(`<div class="md-table"><table><thead><tr>${head.map((h) => `<th>${inline(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      continue;
+    }
+    const ul = line.match(/^\s*[-*+]\s+(.*)/), ol = line.match(/^\s*(\d+)[.)]\s+(.*)/), h = line.match(/^(#{1,6})\s+(.*)/), q = line.match(/^&gt;\s?(.*)/);
+    if (ul || ol) {
+      const tag = ul ? 'ul' : 'ol';
+      if (list && list.tag !== tag && !/^\s{2,}/.test(line)) flush();
+      if (quote) flush();
+      list ||= { tag, items: [], start: ol ? +ol[1] : 1 };
+      const body = inline(ul ? ul[1] : ol[2]);
+      if (/^\s{2,}/.test(line) && list.items.length) list.items[list.items.length - 1] += `<div class="sub">${ol ? ol[1] + '. ' : '• '}${body}</div>`;
+      else list.items.push(body.replace(/^\[ \]\s*/, '☐ ').replace(/^\[x\]\s*/i, '☑ '));
+      continue;
+    }
+    if (q) { if (list) flush(); (quote ||= []).push(q[1]); continue; }
+    if (list && /^\s{2,}\S/.test(line)) { list.items[list.items.length - 1] += ' ' + inline(line.trim()); continue; }
+    flush();
+    if (h) out.push(`<h${Math.min(h[1].length + 2, 6)}>${inline(h[2])}</h${Math.min(h[1].length + 2, 6)}>`);
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) out.push('<hr>');
     else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
   }
-  if (list) out.push(`<ul>${list.join('')}</ul>`);
-  return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${esc(blocks[+i])}</code></pre>`);
+  flush();
+  return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => {
+    const b = blocks[+i];
+    return `<div class="code-block">${b.lang ? `<span class="code-lang">${esc(b.lang)}</span>` : ''}<button class="code-copy" type="button" title="Copy">Copy</button><pre><code>${esc(b.code)}</code></pre></div>`;
+  });
+}
+// local pictures in a message are read through the main process (the page itself can't open files)
+const localImgCache = new Map();
+function hydrateImages(root) {
+  for (const im of root.querySelectorAll('img[data-local]:not([src])')) {
+    const raw = im.dataset.local.replace(/&amp;/g, '&');
+    const full = raw.startsWith('/') || raw.startsWith('~') ? raw : (cardById(openId)?.cwd || '') + '/' + raw.replace(/^\.\//, '');
+    if (localImgCache.has(full)) { im.src = localImgCache.get(full); continue; }
+    api.readImage(full).then((url) => { if (url) { localImgCache.set(full, url); im.src = url; } else im.replaceWith(Object.assign(document.createElement('span'), { className: 'note', textContent: `[image not found: ${raw}]` })); }).catch(() => {});
+  }
 }
 
 // ---------- appearance ----------
@@ -532,9 +609,15 @@ function append(node) { const stick = nearBottom(); $('#messages').append(node);
 function textOfContent(content) { return typeof content === 'string' ? content : (content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n'); }
 function isNoise(t) { return !t || /^\s*<(system-reminder|command-|local-command|bash-|task-notification|user-prompt)/.test(t) || t.startsWith('Caveat:'); }
 function toolSummary(name, input = {}) {
-  const v = input.command || input.file_path || input.path || input.pattern || input.url || input.query || input.description || input.prompt || '';
-  return String(v).split('\n')[0].slice(0, 140);
+  const cwd = cardById(openId)?.cwd || '';
+  const short = (p) => { p = String(p); if (cwd && p.startsWith(cwd + '/')) return p.slice(cwd.length + 1); return p.replace(/^\/Users\/[^/]+/, '~'); };
+  let v = input.file_path || input.notebook_path ? short(input.file_path || input.notebook_path)
+    : input.url ? shortUrl(String(input.url)).replace(/&amp;/g, '&')
+    : input.command || (input.path ? short(input.path) : '') || input.pattern || input.query || input.description || input.prompt || '';
+  v = String(v).split('\n')[0];
+  return v.length > 110 ? v.slice(0, 109) + '…' : v;
 }
+const toolLabel = (n) => n.startsWith('mcp__') ? n.split('__').slice(2).join(' ').replace(/^browser_/, 'Browser ').replace(/_/g, ' ') : n;
 function renderMessage(m) {
   const msg = m.message || {};
   if (m.type === 'user') {
@@ -543,6 +626,12 @@ function renderMessage(m) {
       const det = toolEls.get(b.tool_use_id);
       const out = typeof b.content === 'string' ? b.content : (b.content || []).map((x) => x.text || '').join('\n');
       if (det) { const pre = document.createElement('pre'); pre.textContent = (b.is_error ? 'Error: ' : '') + out.slice(0, 6000); det.append(pre); }
+      const shots = Array.isArray(b.content) ? b.content.filter((x) => x.type === 'image' && x.source?.data) : [];
+      if (shots.length) {
+        const row = document.createElement('div'); row.className = 'shots';
+        for (const x of shots) { const i = document.createElement('img'); i.className = 'shot'; i.alt = 'Screenshot'; i.src = `data:${x.source.media_type || 'image/png'};base64,${x.source.data}`; row.append(i); }
+        if (det) det.after(row); else append(row);
+      }
     }
     const text = textOfContent(content);
     const imgs = Array.isArray(content) ? content.filter((b) => b.type === 'image' && b.source?.type === 'base64') : [];
@@ -552,10 +641,10 @@ function renderMessage(m) {
     d.append(document.createTextNode(text)); append(d);
   } else if (m.type === 'assistant') {
     for (const b of msg.content || []) {
-      if (b.type === 'text' && b.text?.trim()) { const d = document.createElement('div'); d.className = 'msg assistant'; d.innerHTML = md(b.text); d.dataset.raw = b.text; addSay(d); append(d); }
+      if (b.type === 'text' && b.text?.trim()) { const d = document.createElement('div'); d.className = 'msg assistant'; d.innerHTML = md(b.text); d.dataset.raw = b.text; hydrateImages(d); addSay(d); append(d); }
       else if (b.type === 'tool_use') {
         const det = document.createElement('details'); det.className = 'tool';
-        det.innerHTML = `<summary><b>${esc(b.name)}</b>${esc(toolSummary(b.name, b.input))}</summary><pre>${esc(JSON.stringify(b.input, null, 2).slice(0, 4000))}</pre>`;
+        det.innerHTML = `<summary><b>${esc(toolLabel(b.name))}</b>${esc(toolSummary(b.name, b.input))}</summary><pre>${esc(JSON.stringify(b.input, null, 2).slice(0, 4000))}</pre>`;
         toolEls.set(b.id, det); append(det);
       }
     }
@@ -575,7 +664,7 @@ api.onEvent(({ cardId, m }) => {
     const ev = m.event;
     if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && !m.parent_tool_use_id) {
       if (!streamEl) { hideTyping(); streamEl = document.createElement('div'); streamEl.className = 'msg assistant'; streamText = ''; append(streamEl); }
-      streamText += ev.delta.text; streamEl.innerHTML = md(streamText);
+      streamText += ev.delta.text; streamEl.innerHTML = md(streamText); hydrateImages(streamEl);
       if (nearBottom()) $('#messages').scrollTop = 1e9;
     }
     return;
@@ -740,7 +829,22 @@ $('#chatTitle').ondblclick = () => editInline($('#chatTitle'), (v) => {
   let c = cardById(openId); if (!c || !v) { $('#chatTitle').textContent = c?.title || ''; return; }
   c = adopt(c); openId = c.id; c.title = v; c.autoTitle = false; persist(); render(); if (c.sessionId) api.rename(c.sessionId, v);
 });
-$('#messages').onclick = (e) => { const a = e.target.closest('a[data-ext]'); if (a) { e.preventDefault(); api.openExternal(a.href); } };
+$('#messages').onclick = (e) => {
+  const a = e.target.closest('a[data-ext]'); if (a) { e.preventDefault(); api.openExternal(a.href); return; }
+  const f = e.target.closest('a[data-file]');
+  if (f) {
+    e.preventDefault();
+    const raw = f.dataset.file.replace(/&amp;/g, '&').replace(/(:\d+)+$/, '').replace(/#L?\d+.*$/, '');
+    const full = raw.startsWith('/') || raw.startsWith('~') ? raw : (cardById(openId)?.cwd || '') + '/' + raw.replace(/^\.\//, '');
+    api.openFolder(full.replace(/^~/, HOME_DIR || '~')); return;
+  }
+  const cp = e.target.closest('.code-copy');
+  if (cp) { navigator.clipboard.writeText(cp.parentElement.querySelector('code').textContent); cp.textContent = 'Copied'; setTimeout(() => (cp.textContent = 'Copy'), 1200); return; }
+  const im = e.target.closest('img.shot, img.md-img, .msg.user img');
+  if (im?.src) { $('#imgViewImg').src = im.src; $('#imgView').showModal(); }
+};
+$('#imgView').onclick = () => $('#imgView').close();
+api.homeDir().then((h) => (HOME_DIR = h || '')).catch(() => {});
 
 // attachments: button, drop and paste
 $('#attach').onclick = async () => {
