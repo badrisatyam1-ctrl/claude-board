@@ -71,6 +71,10 @@ Your board, chats and keys stay on your Mac. The board lives in the app's data f
 
 Claude Board is free and open source. If it saves you time, you can [buy me a coffee on Ko-fi](https://ko-fi.com/claudeboard) ☕, or star the repo.
 
+## License
+
+[MIT](LICENSE). You can use, copy, change, share and sell it, as long as you keep the copyright notice. It comes with no warranty.
+
 ## Website
 
 The website lives in `website/` (plain HTML and CSS, no build step) and is deployed by Netlify from this repo (`netlify.toml`). Preview it with `python3 -m http.server --directory website`.
