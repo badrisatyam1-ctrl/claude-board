@@ -22,6 +22,7 @@ import { windowFor, gather as gatherDay, prompt as dailyPrompt } from './daily.m
 import { startSync, setWatched, busyCards } from './sync.mjs';
 import { planLimits, tokenUsage } from './usage.mjs';
 import { check as checkUpdate, install as installUpdate, REPO } from './updater.mjs';
+import { initSounds, playSound, TONES } from './sounds.mjs';
 import { setBrowserHooks, startBridge, bridgeEnv, listBrowsers, browserFrame, browserInput, closeBrowser } from './browser.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -203,7 +204,12 @@ function askPermission(cardId, toolName, input, signal) {
     const r = runs.get(cardId); if (r) r.state = 'waiting';
     runState(cardId, 'waiting');
     send('perm:request', { id, cardId, toolName, input });
-    notifyCard(cardId, toolName.endsWith('browser_ask_user') ? 'Claude needs you in its browser.' : 'Claude is waiting for your approval.');
+    const kind = toolName === 'AskUserQuestion' || toolName.endsWith('browser_ask_user') ? 'question' : 'permission';
+    const body = toolName.endsWith('browser_ask_user') ? 'Claude needs you in its browser.' : kind === 'question' ? 'Claude has a question for you.' : 'Claude is waiting for your approval.';
+    const detail = permDetail(toolName, input);
+    alertCard(cardId, kind, body, detail);
+    const remind = notifSettings().remind;
+    if (remind > 0) setTimeout(() => { if (pending.has(id)) alertCard(cardId, kind, `Still waiting for you. ${body}`, detail); }, remind * 60000);
     signal?.addEventListener('abort', () => { if (pending.delete(id)) { resolve({ behavior: 'deny', message: 'Cancelled' }); send('perm:cancel', { id }); } });
   });
 }
@@ -290,7 +296,10 @@ async function startRun(cardId, text, images = [], mode, retried = false) {
         if (m.type === 'result') {
           run.finishedTurn = true;
           recentDone.set(cardId, Date.now());
-          if (!run.stopping) notifyCard(cardId, run.limit ? 'Stopped: this account is out of usage.' : m.is_error ? 'Claude stopped with an error.' : 'Claude finished. Open it to see the reply.');
+          if (!run.stopping) {
+            const failed = !!(run.limit || m.is_error);
+            alertCard(cardId, failed ? 'error' : 'done', run.limit ? 'Stopped: this account is out of usage.' : m.is_error ? 'Claude stopped with an error.' : 'Claude finished. Open it to see the reply.', typeof m.result === 'string' ? m.result : '');
+          }
           const p = { lastActivity: Date.now() };
           if (board.settings.autoMove && !run.stopping && card.col === 'doing' && projectOf(card).columns.some((c) => c.id === 'testing')) p.col = 'testing';
           patchCard(cardId, p);
@@ -490,6 +499,9 @@ function ipc() {
     } catch (e) { updating = false; send('update:progress', { phase: 'error', message: e.message }); throw e; }
   });
   handle('widget:status', async () => { if (!lastLimits) { try { await handlers['usage:limits']({}); } catch {} } return statusSnapshot(); });
+  handle('sound:preview', ({ tone, volume }) => playSound(tone, { volume: volume ?? notifSettings().volume, force: true }));
+  handle('sound:tones', () => TONES);
+  handle('notif:test', (kind = 'done') => alertCard(null, kind, 'This is how Claude Board will tell you.', 'A test notification from Settings → Notifications.', { test: true }));
   handle('shell:status', () => ({ menuBar: !!tray, notify: Notification.isSupported() }));
 
   handle('pending:list', () => [...pending].map(([id, p]) => ({ id, cardId: p.cardId, toolName: p.toolName, input: p.input })));
@@ -645,12 +657,40 @@ function showWindow(cmd) {
   win.show(); win.focus(); app.focus({ steal: true });
   if (cmd) { if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(() => toWindow('shell:cmd', cmd), 600)); else toWindow('shell:cmd', cmd); }
 }
-function notifyCard(cardId, body) {
-  if (board.settings.notify === false || !Notification.isSupported()) return;
-  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return;
-  const c = cardById(cardId); if (!c) return;
-  const n = new Notification({ title: `${c.key} · ${c.title}`.slice(0, 90), body });
-  n.on('click', () => showWindow({ cmd: 'open', cardId })); n.show();
+// Everything about pop-ups and sounds is in board.settings: notify (all pop-ups), sounds (all sounds) and notif (the details, Settings → Notifications).
+const NOTIF_EVENTS = { permission: 'permission', question: 'question', done: 'done', error: 'question' }; // event → default tone
+function notifSettings() {
+  const n = board.settings.notif || {};
+  const events = {};
+  for (const [k, tone] of Object.entries(NOTIF_EVENTS)) events[k] = { popup: true, sound: true, tone, ...(n.events?.[k] || {}) };
+  return { volume: 0.7, popupFocused: false, soundFocused: true, details: true, remind: 0, mutedProjects: [], ...n, quiet: { on: false, from: '22:00', to: '08:00', ...(n.quiet || {}) }, events };
+}
+function inQuietHours(q) {
+  if (!q.on) return false;
+  const min = (t) => { const [h, m] = String(t).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+  const d = new Date(), now = d.getHours() * 60 + d.getMinutes(), a = min(q.from), b = min(q.to);
+  return a === b ? false : a < b ? now >= a && now < b : now >= a || now < b; // also works across midnight
+}
+function permDetail(toolName, input = {}) {
+  if (toolName === 'AskUserQuestion') return input.questions?.[0]?.question || '';
+  if (toolName === 'ExitPlanMode') return 'Claude has a plan ready for you to approve.';
+  const what = input.command || input.file_path || input.url || input.path || input.pattern || input.description || '';
+  return `${toolName.replace(/^mcp__[^_]+__/, '')}${what ? `: ${what}` : ''}`;
+}
+const oneLine = (t, max = 160) => { const s = String(t || '').replace(/[#*`_>]/g, '').replace(/\s+/g, ' ').trim(); return s.length > max ? s.slice(0, max - 1) + '…' : s; };
+// kind: 'permission' | 'question' | 'done' | 'error'
+function alertCard(cardId, kind, body, detail = '', { test = false } = {}) {
+  const s = board.settings, n = notifSettings(), ev = n.events[kind];
+  const c = test ? { key: 'TEST', title: 'Claude Board', projectId: null } : cardById(cardId);
+  if (!c || !ev) return;
+  if (!test && (n.mutedProjects.includes(c.projectId) || c.muted || inQuietHours(n.quiet))) return;
+  const focused = !test && win && !win.isDestroyed() && win.isVisible() && win.isFocused();
+  if (s.sounds !== false && ev.sound && (!focused || n.soundFocused)) playSound(ev.tone, { volume: n.volume, force: test });
+  if (s.notify === false || !ev.popup || !Notification.isSupported() || (focused && !n.popupFocused)) return;
+  const text = n.details && oneLine(detail) ? `${body}\n${oneLine(detail)}` : body;
+  const note = new Notification({ title: `${c.key} · ${c.title}`.slice(0, 90), body: text, silent: true });
+  if (!test) note.on('click', () => showWindow({ cmd: 'open', cardId }));
+  note.show();
 }
 function applyShell() {
   const s = board.settings;
@@ -797,6 +837,7 @@ async function remoteStatus() {
 }
 
 app.whenReady().then(async () => {
+  initSounds(app.getPath('userData'));
   loadShellEnv();
   loadBoard();
   if (board.settings.plane && !board.settings.trackers?.plane) { (board.settings.trackers ||= {}).plane = { url: board.settings.plane.url || '', slug: board.settings.plane.slug || '' }; delete board.settings.plane; }

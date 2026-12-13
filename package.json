@@ -25,6 +25,7 @@
     "files": [
       "main.mjs",
       "usage.mjs",
+      "sounds.mjs",
       "summary.mjs",
       "pick.mjs",
       "updater.mjs",

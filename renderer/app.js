@@ -1283,6 +1283,7 @@ function showPane(pane) {
   if (pane === 'phone') drawPhone();
   if (pane === 'updates') api.updateStatus().then(drawUpdate);
   if (pane === 'voice') api.voiceStatus().then((s) => { $('#voiceState').textContent = s.bin && s.model ? 'Voice is ready. Click the microphone in any chat.' : 'Voice is not set up: whisper.cpp or its model is missing.'; });
+  if (pane === 'notifications') drawNotif();
 }
 function drawSettings() {
   const s = B.settings;
@@ -1291,7 +1292,7 @@ function drawSettings() {
   $('#sAccent').innerHTML = ACCENTS.map((c) => `<button type="button" class="swatch${c === s.accent ? ' on' : ''}" style="background:${c}" data-c="${c}" aria-label="Accent ${c}"></button>`).join('');
   $$('#sAccent .swatch').forEach((b) => (b.onclick = () => { s.accent = b.dataset.c; applyAppearance(); persist(); drawSettings(); }));
   $('#sMode').value = s.mode; $('#sAuto').checked = !!s.autoMove; $('#sModel').value = s.model || 'auto';
-  $('#sMenuBar').checked = s.menuBar !== false; $('#sHideDock').checked = !!s.hideDock; $('#sNotify').checked = s.notify !== false;
+  $('#sMenuBar').checked = s.menuBar !== false; $('#sHideDock').checked = !!s.hideDock; $('#sNotify').checked = s.notify !== false; $('#sSounds').checked = s.sounds !== false;
   $$('#sSummary button').forEach((b) => b.classList.toggle('on', b.dataset.v === (s.summary === 'off' ? 'off' : 'tap')));
   $('#sDaily').checked = s.dailyReminder !== false; $('#sBrowser').checked = s.browser !== false; $('#sUsageWarn').checked = s.usageWarn !== false;
   const ps = $('#projSettings'); ps.innerHTML = '';
@@ -1731,7 +1732,61 @@ $('#sModel').onchange = () => { B.settings.model = $('#sModel').value; persist()
 // ---------- menu bar, dock, notifications ----------
 $('#sMenuBar').onchange = () => { B.settings.menuBar = $('#sMenuBar').checked; if (!B.settings.menuBar) B.settings.hideDock = false; persist(); drawSettings(); };
 $('#sHideDock').onchange = () => { B.settings.hideDock = $('#sHideDock').checked; if (B.settings.hideDock) B.settings.menuBar = true; persist(); drawSettings(); };
-$('#sNotify').onchange = () => { B.settings.notify = $('#sNotify').checked; persist(); };
+$('#sNotify').onchange = () => { B.settings.notify = $('#sNotify').checked; persist(); drawNotif(); };
+$('#sSounds').onchange = () => { B.settings.sounds = $('#sSounds').checked; persist(); drawNotif(); };
+
+// ---------- Settings → Notifications ----------
+const NT_EVENTS = [
+  { k: 'permission', name: 'Needs approval', note: 'Claude wants to run a command or edit a file.', tone: 'permission' },
+  { k: 'question', name: 'Has a question', note: 'Claude asks you something, or needs you in its browser.', tone: 'question' },
+  { k: 'done', name: 'Finished', note: 'Claude is done and the reply is ready.', tone: 'done' },
+  { k: 'error', name: 'Stopped with a problem', note: 'An error, or the account ran out of usage.', tone: 'question' },
+];
+let ntTones = null;
+// fills in defaults (same as main.mjs notifSettings) and returns the live settings object
+function notif() {
+  const n = (B.settings.notif ||= {});
+  n.events ||= {}; for (const e of NT_EVENTS) n.events[e.k] = { popup: true, sound: true, tone: e.tone, ...n.events[e.k] };
+  n.quiet = { on: false, from: '22:00', to: '08:00', ...n.quiet }; n.mutedProjects ||= [];
+  for (const [k, v] of Object.entries({ volume: 0.7, popupFocused: false, soundFocused: true, details: true, remind: 0 })) if (n[k] === undefined) n[k] = v;
+  return n;
+}
+async function drawNotif() {
+  ntTones ||= await api.soundTones().catch(() => []);
+  const s = B.settings, n = notif(), popOn = s.notify !== false, soundOn = s.sounds !== false;
+  $('#sNotify').checked = popOn; $('#sSounds').checked = soundOn;
+  $('#nVolume').value = n.volume; $('#nVolume').disabled = !soundOn;
+  $('#nSoundFocused').checked = n.soundFocused; $('#nPopupFocused').checked = n.popupFocused; $('#nDetails').checked = n.details;
+  $('#nRemind').value = String(n.remind); $('#nQuiet').checked = n.quiet.on; $('#nQuietFrom').value = n.quiet.from; $('#nQuietTo').value = n.quiet.to;
+  $('#nEvents').innerHTML = `<div class="nt-h"></div><div class="nt-h">Pop-up</div><div class="nt-h">Sound</div><div class="nt-h">Tone</div>` + NT_EVENTS.map((e) => {
+    const ev = n.events[e.k];
+    return `<div class="nt-name"><b>${esc(e.name)}</b><p>${esc(e.note)}</p></div>
+      <label class="switch${popOn ? '' : ' off'}"><input type="checkbox" data-ev="${e.k}" data-f="popup"${ev.popup ? ' checked' : ''}${popOn ? '' : ' disabled'}><span></span></label>
+      <label class="switch${soundOn ? '' : ' off'}"><input type="checkbox" data-ev="${e.k}" data-f="sound"${ev.sound ? ' checked' : ''}${soundOn ? '' : ' disabled'}><span></span></label>
+      <div class="row"><select data-ev="${e.k}" data-f="tone"${soundOn && ev.sound ? '' : ' disabled'}>${ntTones.map((t) => `<option value="${esc(t.id)}"${t.id === ev.tone ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+      <button class="btn icon-play" type="button" data-play="${e.k}" title="Play" aria-label="Play the ${esc(e.name)} sound"${soundOn ? '' : ' disabled'}>▶</button></div>`;
+  }).join('');
+  $$('#nEvents [data-ev]').forEach((el) => (el.onchange = () => {
+    const ev = notif().events[el.dataset.ev]; ev[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; persist();
+    if (el.dataset.f === 'tone') api.previewSound({ tone: el.value, volume: notif().volume });
+    drawNotif();
+  }));
+  $$('#nEvents [data-play]').forEach((b) => (b.onclick = () => api.previewSound({ tone: notif().events[b.dataset.play].tone, volume: notif().volume })));
+  $('#nProjects').innerHTML = B.projects.map((p) => `<div class="set-row"><div><b>${esc(p.name)}</b></div><label class="switch"><input type="checkbox" data-proj="${esc(p.id)}"${n.mutedProjects.includes(p.id) ? '' : ' checked'}><span></span></label></div>`).join('');
+  $$('#nProjects [data-proj]').forEach((el) => (el.onchange = () => {
+    const m = notif().mutedProjects, i = m.indexOf(el.dataset.proj);
+    if (el.checked && i >= 0) m.splice(i, 1); if (!el.checked && i < 0) m.push(el.dataset.proj); persist();
+  }));
+}
+const ntSet = (f, v) => { notif()[f] = v; persist(); };
+$('#nVolume').onchange = () => { const v = Number($('#nVolume').value); ntSet('volume', v); api.previewSound({ tone: notif().events.done.tone, volume: v }); };
+$('#nSoundFocused').onchange = () => ntSet('soundFocused', $('#nSoundFocused').checked);
+$('#nPopupFocused').onchange = () => ntSet('popupFocused', $('#nPopupFocused').checked);
+$('#nDetails').onchange = () => ntSet('details', $('#nDetails').checked);
+$('#nRemind').onchange = () => ntSet('remind', Number($('#nRemind').value));
+const ntQuiet = () => { notif().quiet = { on: $('#nQuiet').checked, from: $('#nQuietFrom').value || '22:00', to: $('#nQuietTo').value || '08:00' }; persist(); };
+$('#nQuiet').onchange = ntQuiet; $('#nQuietFrom').onchange = ntQuiet; $('#nQuietTo').onchange = ntQuiet;
+$('#nTest').onclick = () => { api.testNotification('done'); toast('Sent. If no banner shows, allow Claude Board in System Settings → Notifications.'); };
 api.onShell(({ cmd, cardId }) => { if (cmd === 'open' && cardById(cardId)) openChat(cardId); if (cmd === 'new') openNew(); if (cmd === 'update') openUpdate(); });
 
 // ---------- review what Claude changed ----------

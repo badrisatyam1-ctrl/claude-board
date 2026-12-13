@@ -209,6 +209,7 @@
       <button data-pane="chats">Chats</button>
       <button data-pane="phone">Phone access</button>
       <button data-pane="plane">Planning tools</button>
+      <button data-pane="notifications">Notifications</button>
       <button data-pane="voice">Voice</button>
       <button data-pane="updates">Updates</button>
       <button class="set-support" type="button" id="supportLink" title="Claude Board is free and open source">♥ Support Claude Board</button>
@@ -226,7 +227,7 @@
         <div class="set-row"><div><b>Phone, simulators and accounts</b><p>Set up in their own pages.</p></div><div class="row"><button class="btn" type="button" data-goto="phone">Phone access</button><button class="btn" type="button" data-goto="accounts">Accounts</button></div></div>
         <div class="set-row"><div><b>Menu bar icon</b><p>Shows how many chats need you, what's working and what finished, even with the window closed.</p></div><label class="switch"><input type="checkbox" id="sMenuBar"><span></span></label></div>
         <div class="set-row"><div><b>Hide the Dock icon</b><p>Live only in the menu bar.</p></div><label class="switch"><input type="checkbox" id="sHideDock"><span></span></label></div>
-        <div class="set-row"><div><b>Notifications</b><p>When Claude finishes or needs you and Claude Board isn't in front.</p></div><label class="switch"><input type="checkbox" id="sNotify"><span></span></label></div>
+        <div class="set-row"><div><b>Notifications and sounds</b><p>Pop-ups and soft chimes when Claude needs you or finishes. Choose exactly when and how.</p></div><button class="btn" type="button" data-goto="notifications">Set up</button></div>
         <div class="set-row"><div><b>Welcome and tour</b><p>Replay the guided tour of your features, or see the welcome screens again to pick features.</p></div><div class="row"><button class="btn" type="button" id="sTour">Welcome screens</button><button class="btn accent" type="button" id="sCoach">Take the tour</button></div></div>
       </section>
       <section data-pane="appearance" hidden>
@@ -276,6 +277,29 @@
         <h3>Planning tools</h3>
         <p class="lead">Turn tickets into chats, and post Claude's result back as a comment. Connect as many tools as you use. Keys are stored encrypted in your macOS keychain and never shown again.</p>
         <div class="tk-providers" id="tkProviders"></div>
+      </section>
+      <section data-pane="notifications" hidden>
+        <h3>Notifications</h3>
+        <p class="lead">Decide when Claude Board taps you on the shoulder, and how.</p>
+        <div class="set-row"><div><b>Pop-up notifications</b><p>macOS banners. Click one to open that chat.</p></div><label class="switch"><input type="checkbox" id="sNotify"><span></span></label></div>
+        <div class="set-row"><div><b>Sounds</b><p>A soft chime for each event below.</p></div><label class="switch"><input type="checkbox" id="sSounds"><span></span></label></div>
+        <div class="set-row"><div><b>Volume</b></div><input type="range" id="nVolume" min="0.05" max="1" step="0.05"></div>
+        <h4 class="set-sub">Events</h4>
+        <div class="nt-grid" id="nEvents"></div>
+        <h4 class="set-sub">While Claude Board is in front</h4>
+        <div class="set-row"><div><b>Play sounds</b><p>Hear a chime even when you're looking at the board.</p></div><label class="switch"><input type="checkbox" id="nSoundFocused"><span></span></label></div>
+        <div class="set-row"><div><b>Show pop-ups</b><p>Usually not needed: you can already see the card.</p></div><label class="switch"><input type="checkbox" id="nPopupFocused"><span></span></label></div>
+        <h4 class="set-sub">Details and reminders</h4>
+        <div class="set-row"><div><b>Show what it's about</b><p>Put the question, the command to approve, or the start of the reply in the pop-up. Turn off if others can see your screen.</p></div><label class="switch"><input type="checkbox" id="nDetails"><span></span></label></div>
+        <div class="set-row"><div><b>Remind me if I don't answer</b><p>One more nudge when Claude is still waiting for you.</p></div>
+          <select id="nRemind"><option value="0">Never</option><option value="2">After 2 minutes</option><option value="5">After 5 minutes</option><option value="10">After 10 minutes</option><option value="30">After 30 minutes</option></select></div>
+        <h4 class="set-sub">Quiet hours</h4>
+        <div class="set-row"><div><b>Do not disturb</b><p>No pop-ups and no sounds in this time. Cards still update on the board.</p></div>
+          <div class="row"><input type="time" id="nQuietFrom"><span class="note">to</span><input type="time" id="nQuietTo"><label class="switch"><input type="checkbox" id="nQuiet"><span></span></label></div></div>
+        <h4 class="set-sub">Projects</h4>
+        <p class="note">Turn a project off to stay quiet about all its chats.</p>
+        <div id="nProjects"></div>
+        <div class="row end"><button class="btn accent" type="button" id="nTest">Send a test notification</button></div>
       </section>
       <section data-pane="voice" hidden>
         <h3>Voice</h3>

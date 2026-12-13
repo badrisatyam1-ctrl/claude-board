@@ -864,3 +864,16 @@ body.resizing .resizer.active { pointer-events: auto; }
 .img-view::backdrop { background: rgba(0, 0, 0, .78); }
 .img-view img { display: block; max-width: 94vw; max-height: 94vh; border-radius: 10px; }
 .img-view:focus, .img-view:focus-visible, .img-view img:focus { outline: none; }
+
+/* Settings → Notifications */
+.set-sub { margin: 22px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.nt-grid { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; column-gap: 18px; }
+.nt-grid > * { padding: 10px 0; border-top: 1px solid var(--line); }
+.nt-grid > .switch { padding: 0; border-top: 0; justify-self: center; }
+.nt-h { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-top: 0; padding-bottom: 4px; text-align: center; }
+.nt-name p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.nt-grid .row { gap: 6px; border-top: 0; }
+.nt-grid select { max-width: 160px; }
+.switch.off { opacity: .4; }
+.icon-play { width: 28px; height: 28px; padding: 0; justify-content: center; font-size: 10px; }
+#nVolume { width: 180px; accent-color: var(--accent); }
