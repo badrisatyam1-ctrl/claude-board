@@ -3,6 +3,9 @@
 //   verify() → { name }      projects() → [{ id, name, ident }]
 //   issues(project) → [{ id, ident, name, state, mine, priority, description, link }]   (open ones only)
 //   comment(project, issueId, text) → posts plain text as a comment
+//   move(project, issueId, step) → moves the ticket to the state that fits the card's column; returns the new state's name, or null if it was already there
+//     step: 'todo' | 'started' | 'review' | 'done'
+//   status(project, issueId) → { name, type } with type 'backlog' | 'todo' | 'started' | 'done' | 'cancel'
 import { planeClient, htmlToText } from './plane.mjs';
 
 const TIMEOUT = 20000;
@@ -32,6 +35,28 @@ function adfText(n) {
   return inner;
 }
 
+// Pick the ticket state that fits a step, from states normalised to { id, name, type }
+// with type 'backlog' | 'todo' | 'started' | 'done' | 'cancel' (listed in the tool's own order).
+// Returns null when the ticket already fits, so a card move never undoes finer states someone set by hand.
+const HINT = { todo: /^(to ?do|open|ready|selected|next)/i, started: /progress|doing|started|active|develop|working/i, review: /review|test|qa|verif/i, done: /^(done|complete|closed|resolved|finished|shipped|released)/i };
+const CANCEL = /won.?t|cancel|reject|duplicate|invalid|declin|obsolete/i;
+export function pickState(states, current, step) {
+  const isReview = (s) => HINT.review.test(s.name);
+  const pool = states.filter((s) => s.type === (step === 'review' ? 'started' : step) && !CANCEL.test(s.name));
+  if (!pool.length) return null;
+  if (step === 'todo' && ['backlog', 'todo'].includes(current?.type)) return null;
+  if (step === 'started' && current?.type === 'started' && !isReview(current)) return null;
+  if (step === 'done' && ['done', 'cancel'].includes(current?.type)) return null; // a cancelled ticket is finished too: never turn it into Done
+  let pick;
+  if (step === 'review') {
+    pick = pool.find(isReview);
+    if (!pick) { if (current?.type === 'started') return null; pick = pool.find((s) => !isReview(s)) || pool[0]; } // no review state: at least started
+  } else if (step === 'started') pick = pool.find((s) => HINT.started.test(s.name) && !isReview(s)) || pool.find((s) => !isReview(s)) || pool[0];
+  else pick = pool.find((s) => HINT[step].test(s.name)) || pool[0];
+  return current && pick.id === current.id ? null : pick;
+}
+const GROUP = { backlog: 'backlog', triage: 'backlog', unstarted: 'todo', started: 'started', completed: 'done', cancelled: 'cancel', canceled: 'cancel' };
+
 const providers = {
   plane: {
     name: 'Plane', color: '#3f76ff', short: 'P',
@@ -60,6 +85,18 @@ const providers = {
           const html = String(text).split(/\n{2,}/).map((x) => `<p>${x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')}</p>`).join('');
           return c.comment(p.id, id, html);
         },
+        async move(p, id, step) {
+          const [states, issue] = await Promise.all([c.states(p.id), c.issue(p.id, id)]);
+          const list = [...states].sort((a, b) => (a.sequence || 0) - (b.sequence || 0)).map((x) => ({ id: x.id, name: x.name, type: GROUP[x.group] || x.group }));
+          const cur = typeof issue.state === 'object' ? issue.state?.id : issue.state;
+          const to = pickState(list, list.find((x) => x.id === cur), step); if (!to) return null;
+          await c.update(p.id, id, { state: to.id }); return to.name;
+        },
+        async status(p, id) {
+          const [states, issue] = await Promise.all([c.states(p.id), c.issue(p.id, id)]);
+          const cur = typeof issue.state === 'object' ? issue.state?.id : issue.state, s = states.find((x) => x.id === cur) || {};
+          return { name: s.name || '', type: GROUP[s.group] || s.group || 'todo' };
+        },
       };
     },
   },
@@ -86,6 +123,19 @@ const providers = {
           return d.issues.nodes.map((i) => ({ id: i.id, ident: i.identifier, name: i.title, state: i.state?.name || '', mine: i.assignee?.id === d.viewer.id, priority: PR[i.priority] || 'none', description: i.description || '', link: i.url }));
         },
         async comment(p, id, text) { const d = await gql('mutation($id: String!, $body: String!) { commentCreate(input: { issueId: $id, body: $body }) { success } }', { id, body: text }); if (!d.commentCreate.success) throw new Error('Linear did not save the comment.'); },
+        async move(p, id, step) {
+          const d = await gql('query($id: String!) { issue(id: $id) { state { id name type } team { states { nodes { id name type position } } } } }', { id });
+          const norm = (x) => ({ id: x.id, name: x.name, type: GROUP[x.type] || x.type });
+          const list = [...d.issue.team.states.nodes].sort((a, b) => a.position - b.position).map(norm);
+          const to = pickState(list, d.issue.state && norm(d.issue.state), step); if (!to) return null;
+          const r = await gql('mutation($id: String!, $s: String!) { issueUpdate(id: $id, input: { stateId: $s }) { success } }', { id, s: to.id });
+          if (!r.issueUpdate.success) throw new Error('Linear did not change the state.');
+          return to.name;
+        },
+        async status(p, id) {
+          const d = await gql('query($id: String!) { issue(id: $id) { state { name type } } }', { id });
+          return { name: d.issue.state?.name || '', type: GROUP[d.issue.state?.type] || 'todo' };
+        },
       };
     },
   },
@@ -125,6 +175,22 @@ const providers = {
         },
         // v2 takes plain text on both Cloud and Server
         comment: (p, id, text) => http('Jira', `${base}/rest/api/2/issue/${encodeURIComponent(id)}/comment`, { method: 'POST', headers, body: { body: text }, auth: 'API token' }),
+        // Jira only moves along its workflow: pick among the transitions open from the current status
+        async move(p, id, step) {
+          const k = encodeURIComponent(id), v2 = (x) => http('Jira', `${base}/rest/api/2/${x}`, { headers, auth: 'API token' });
+          const CAT = { new: 'todo', indeterminate: 'started', done: 'done' };
+          const [issue, tr] = await Promise.all([v2(`issue/${k}?fields=status`), v2(`issue/${k}/transitions`)]);
+          const st = issue.fields?.status || {};
+          const list = (tr.transitions || []).filter((t) => t.to).map((t) => ({ id: t.to.id, name: t.to.name, type: CAT[t.to.statusCategory?.key] || 'todo', tid: t.id }));
+          const to = pickState(list, { id: st.id, name: st.name || '', type: CAT[st.statusCategory?.key] || 'todo' }, step); if (!to) return null;
+          await http('Jira', `${base}/rest/api/2/issue/${k}/transitions`, { method: 'POST', headers, body: { transition: { id: to.tid } }, auth: 'API token' });
+          return to.name;
+        },
+        async status(p, id) {
+          const st = (await http('Jira', `${base}/rest/api/2/issue/${encodeURIComponent(id)}?fields=status,resolution`, { headers, auth: 'API token' })).fields || {};
+          const cat = { new: 'todo', indeterminate: 'started', done: 'done' }[st.status?.statusCategory?.key] || 'todo';
+          return { name: st.status?.name || '', type: cat === 'done' && CANCEL.test(`${st.status?.name} ${st.resolution?.name || ''}`) ? 'cancel' : cat };
+        },
       };
     },
   },
@@ -154,6 +220,17 @@ const providers = {
           });
         },
         comment: (p, id, text) => http('GitHub', `${base}/repos/${p.id}/issues/${id}/comments`, { method: 'POST', headers, body: { body: text }, auth: 'access token' }),
+        // GitHub issues are only open or closed
+        async move(p, id, step) {
+          const want = step === 'done' ? 'closed' : 'open';
+          if ((await get(`repos/${p.id}/issues/${id}`)).state === want) return null;
+          await http('GitHub', `${base}/repos/${p.id}/issues/${id}`, { method: 'PATCH', headers, body: want === 'closed' ? { state: 'closed', state_reason: 'completed' } : { state: 'open' }, auth: 'access token' });
+          return want === 'closed' ? 'Closed' : 'Open';
+        },
+        async status(p, id) {
+          const i = await get(`repos/${p.id}/issues/${id}`);
+          return i.state === 'closed' ? { name: 'Closed', type: i.state_reason === 'not_planned' ? 'cancel' : 'done' } : { name: 'Open', type: 'todo' };
+        },
       };
     },
   },
@@ -183,6 +260,16 @@ const providers = {
           });
         },
         comment: (p, id, text) => http('GitLab', `${base}/projects/${p.id}/issues/${id}/notes`, { method: 'POST', headers, body: { body: text }, auth: 'access token' }),
+        async move(p, id, step) {
+          const want = step === 'done' ? 'closed' : 'opened';
+          if ((await get(`projects/${p.id}/issues/${id}`)).state === want) return null;
+          await http('GitLab', `${base}/projects/${p.id}/issues/${id}`, { method: 'PUT', headers, body: { state_event: want === 'closed' ? 'close' : 'reopen' }, auth: 'access token' });
+          return want === 'closed' ? 'Closed' : 'Open';
+        },
+        async status(p, id) {
+          const i = await get(`projects/${p.id}/issues/${id}`);
+          return i.state === 'closed' ? { name: 'Closed', type: 'done' } : { name: 'Open', type: 'todo' };
+        },
       };
     },
   },

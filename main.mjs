@@ -121,12 +121,84 @@ function refreshWatch() {
 }
 function saveBoard(notify = true) {
   try { refreshWatch(); } catch {}
+  try { ticketSync(); } catch {}
   fs.mkdirSync(path.dirname(STORE()), { recursive: true });
   const tmp = STORE() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(board, null, 2));
   fs.renameSync(tmp, STORE());
   if (notify) send('board:changed', board);
 }
+// ---- planning tools: helpers shared by the handlers and the ticket status sync ----
+const secretOf = (id) => (id === 'plane' ? 'plane' : `tracker:${id}`);
+const trackers = () => (board.settings.trackers ||= {});
+function tc(id) {
+  const cfg = trackers()[id], key = readSecret(secretOf(id));
+  if (!cfg || !key) throw new Error(`Connect ${TRACKERS[id]?.name || 'this tool'} first in Settings → Planning tools.`);
+  return trackerClient(id, cfg, key);
+}
+const ticketOf = (card) => card?.ticket || (card?.plane ? { provider: 'plane', project: { id: card.plane.projectId }, issueId: card.plane.issueId, ident: card.plane.ident, link: card.plane.link } : null);
+
+// What a column means for its ticket. Columns are the user's own, so go by name, then by position.
+function colStep(project, colId) {
+  const cols = project?.columns || [], i = cols.findIndex((c) => c.id === colId); if (i < 0) return null;
+  const n = `${cols[i].id} ${cols[i].name}`;
+  if (/done|complete|closed|shipped|finished|released/i.test(n)) return 'done';
+  if (/test|review|qa|verif/i.test(n)) return 'review';
+  if (/to ?do|backlog|later|ideas|next/i.test(n)) return 'todo';
+  if (i === 0) return 'todo';
+  if (i === cols.length - 1) return 'done';
+  return 'started';
+}
+// When a card linked to a ticket really changes column (dragged here or on the phone, or moved by auto-move),
+// move the ticket too. Opt-in (Settings → Planning tools). Waits a moment so dragging across columns counts once.
+const ticketCols = new Map(), ticketTimers = new Map();
+function ticketSync() {
+  for (const c of board.cards) {
+    if (!ticketOf(c)) continue;
+    const key = `${c.projectId}|${c.col}`, prev = ticketCols.get(c.id);
+    ticketCols.set(c.id, key);
+    if (prev === undefined || prev === key || !board.settings.ticketSync) continue; // first sight only records where it is
+    clearTimeout(ticketTimers.get(c.id));
+    ticketTimers.set(c.id, setTimeout(() => pushTicketState(c.id), 4000));
+  }
+}
+async function pushTicketState(cardId) {
+  ticketTimers.delete(cardId);
+  const c = cardById(cardId), t = ticketOf(c);
+  if (!c || !t || !board.settings.ticketSync) return;
+  const step = colStep(projectOf(c), c.col), tool = TRACKERS[t.provider]?.name || 'the planning tool';
+  if (!step) return;
+  try {
+    const client = tc(t.provider); if (!client.move) return;
+    const name = await client.move(t.project, t.issueId, step);
+    if (name) send('ticket:moved', { cardId, text: `${t.ident} is now “${name}” in ${tool}.` });
+  } catch (e) {
+    send('ticket:moved', { cardId, error: true, text: `Couldn't update ${t.ident} in ${tool}: ${e.message}` });
+  }
+}
+
+// The other way: a ticket finished in the planning tool moves its card to Done.
+// Only acts when the ticket's state changes, so dragging a card out of Done afterwards is respected.
+const ticketSeen = new Map(); // cardId -> ticket state type last seen
+let pulling = false;
+async function pullTicketStates() {
+  if (pulling || !board.settings.ticketSync) return;
+  pulling = true;
+  try {
+    for (const c of [...board.cards]) {
+      const t = ticketOf(c), p = projectOf(c);
+      if (!t || colStep(p, c.col) === 'done') { ticketSeen.delete(c.id); continue; }
+      let st; try { const client = tc(t.provider); if (!client.status) continue; st = await client.status(t.project, t.issueId); } catch { continue; } // offline or not connected: try next round
+      const prev = ticketSeen.get(c.id); ticketSeen.set(c.id, st.type);
+      if (!['done', 'cancel'].includes(st.type) || prev === st.type) continue;
+      const live = cardById(c.id); if (!live || runs.has(c.id) || colStep(p, live.col) === 'done') continue; // never pull a card out from under a running Claude
+      const done = [...p.columns].reverse().find((x) => colStep(p, x.id) === 'done'); if (!done) continue;
+      patchCard(c.id, { col: done.id });
+      send('ticket:moved', { cardId: c.id, text: `${t.ident} was ${st.type === 'cancel' ? 'cancelled' : 'closed'} in ${TRACKERS[t.provider]?.name || 'the planning tool'} (“${st.name}”), so its card moved to ${done.name}.` });
+    }
+  } finally { pulling = false; }
+}
+
 const toWindow = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 const send = (ch, data) => { toWindow(ch, data); remote?.broadcast(ch, data); };
 // every function the window can call; the phone may call the ones remote.mjs allows
@@ -447,14 +519,6 @@ function ipc() {
   handle('changes:undo', async ({ cardId, file }) => { await ownFile(cardId, file); return undoFile(file, (f) => shell.trashItem(f)); });
 
   // ---- planning tools (Plane, Linear, Jira, GitHub, GitLab): tickets in, results out ----
-  const secretOf = (id) => (id === 'plane' ? 'plane' : `tracker:${id}`);
-  const trackers = () => (board.settings.trackers ||= {});
-  const tc = (id) => {
-    const cfg = trackers()[id], key = readSecret(secretOf(id));
-    if (!cfg || !key) throw new Error(`Connect ${TRACKERS[id]?.name || 'this tool'} first in Settings → Planning tools.`);
-    return trackerClient(id, cfg, key);
-  };
-  const ticketOf = (card) => card?.ticket || (card?.plane ? { provider: 'plane', project: { id: card.plane.projectId }, issueId: card.plane.issueId, ident: card.plane.ident, link: card.plane.link } : null);
   handle('tickets:providers', () => trackerList().map((t) => {
     const cfg = trackers()[t.id]; const on = !!cfg && !!readSecret(secretOf(t.id));
     return { ...t, connected: on, cfg: cfg ? Object.fromEntries(Object.entries(cfg).filter(([k]) => k !== 'who')) : {}, who: cfg?.who || '' };
@@ -771,7 +835,7 @@ async function updateCheck(manual) {
     board.settings.lastUpdateCheck = Date.now(); saveBoard(false);
     send('update:state', { ...updateInfo, current: appVersion() });
     trayRefresh();
-    if (updateInfo.available && !manual && board.settings.updateNotified !== updateInfo.latest && Notification.isSupported()) {
+    if (updateInfo.available && !manual && board.settings.updateNotified !== updateInfo.latest && !(win && !win.isDestroyed() && win.isFocused()) && Notification.isSupported()) {
       board.settings.updateNotified = updateInfo.latest; saveBoard(false);
       const n = new Notification({ title: `Claude Board ${updateInfo.latest} is available`, body: 'Click to see what\'s new and install it.' });
       n.on('click', () => showWindow({ cmd: 'update' })); n.show();
@@ -779,7 +843,37 @@ async function updateCheck(manual) {
     return { ...updateInfo, current: appVersion() };
   } catch (e) { if (manual) throw new Error(`Couldn't check for updates: ${e.message}`); return null; }
 }
-function autoUpdateCheck() { if (board.settings.autoUpdate !== false) updateCheck(false); }
+// Automatic checks: once at launch, then about twice a day, but only while
+// someone is at the Mac (not idle, not locked), so nobody misses a release.
+const UPDATE_EVERY = 12 * 3600e3, PROMPT_EVERY = 20 * 3600e3, IDLE_LIMIT = 5 * 60; // seconds
+let promptOnFocus = false;
+const userActive = () => { try { return powerMonitor.getSystemIdleState(IDLE_LIMIT) === 'active'; } catch { return true; } };
+async function autoUpdateCheck(reason = 'timer') {
+  if (board.settings.autoUpdate === false || updating) return;
+  const due = reason === 'launch' || Date.now() - (board.settings.lastUpdateCheck || 0) >= UPDATE_EVERY;
+  if (due && (reason === 'launch' || userActive())) await updateCheck(false);
+  promptUpdate(reason);
+}
+// Tell the user about a waiting update: the update dialog in the app when they're
+// looking at it, else a notification and the dialog the next time they come back.
+// At launch always; otherwise at most once every 20 hours per version ("Later" snoozes).
+function promptUpdate(reason) {
+  if (!updateInfo?.available || updating || board.settings.autoUpdate === false) return;
+  const last = board.settings.updatePrompted || {};
+  if (reason !== 'launch' && last.version === updateInfo.latest && Date.now() - (last.at || 0) < PROMPT_EVERY) return;
+  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused() && !win.webContents.isLoading()) {
+    promptOnFocus = false;
+    board.settings.updatePrompted = { version: updateInfo.latest, at: Date.now() }; saveBoard(false);
+    toWindow('shell:cmd', { cmd: 'updatePrompt' });
+  } else promptOnFocus = true;
+}
+function watchUpdates() {
+  setTimeout(() => autoUpdateCheck('launch'), 15000);
+  setInterval(() => autoUpdateCheck('timer'), 15 * 60e3);
+  const back = () => setTimeout(() => autoUpdateCheck('back'), 5000);
+  powerMonitor.on('resume', back); powerMonitor.on('unlock-screen', back);
+  app.on('browser-window-focus', (_e, w) => { if (w === win) { if (promptOnFocus) setTimeout(() => promptUpdate('focus'), 1500); else autoUpdateCheck('back'); } });
+}
 
 // what needs you / is working / just finished: shared by the menu bar and the iPhone widgets
 function statusSnapshot() {
@@ -893,8 +987,9 @@ app.whenReady().then(async () => {
   createWindow();
   applyShell();
   setTimeout(scheduleTick, 8000); setInterval(scheduleTick, 30000);
+  setTimeout(pullTicketStates, 15000); setInterval(pullTicketStates, 120000);
   setInterval(trayRefresh, 30000);
-  setTimeout(autoUpdateCheck, 15000); setInterval(autoUpdateCheck, 6 * 3600e3);
+  watchUpdates();
   app.on('activate', () => { if (!win || win.isDestroyed()) createWindow(); else win.show(); }); // Claude's hidden browser pages are windows too
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

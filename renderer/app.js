@@ -1371,7 +1371,7 @@ function drawSettings() {
   $$('#sDensity button').forEach((b) => b.classList.toggle('on', b.dataset.v === s.density));
   $('#sAccent').innerHTML = ACCENTS.map((c) => `<button type="button" class="swatch${c === s.accent ? ' on' : ''}" style="background:${c}" data-c="${c}" aria-label="Accent ${c}"></button>`).join('');
   $$('#sAccent .swatch').forEach((b) => (b.onclick = () => { s.accent = b.dataset.c; applyAppearance(); persist(); drawSettings(); }));
-  $('#sMode').value = s.mode; $('#sAuto').checked = !!s.autoMove; $('#sModel').value = s.model || 'auto';
+  $('#sMode').value = s.mode; $('#sAuto').checked = !!s.autoMove; $('#sTicketSync').checked = !!s.ticketSync; $('#sModel').value = s.model || 'auto';
   $('#sMenuBar').checked = s.menuBar !== false; $('#sHideDock').checked = !!s.hideDock; $('#sNotify').checked = s.notify !== false; $('#sSounds').checked = s.sounds !== false;
   $$('#sSummary button').forEach((b) => b.classList.toggle('on', b.dataset.v === (s.summary === 'off' ? 'off' : 'tap')));
   $('#sDaily').checked = s.dailyReminder !== false; $('#sBrowser').checked = s.browser !== false; $('#sUsageWarn').checked = s.usageWarn !== false;
@@ -1389,6 +1389,8 @@ $$('#sTheme button').forEach((b) => (b.onclick = () => { B.settings.theme = b.da
 $$('#sDensity button').forEach((b) => (b.onclick = () => { B.settings.density = b.dataset.v; applyAppearance(); persist(); drawSettings(); }));
 $('#sMode').onchange = () => { B.settings.mode = $('#sMode').value; persist(); };
 $('#sAuto').onchange = () => { B.settings.autoMove = $('#sAuto').checked; persist(); };
+$('#sTicketSync').onchange = () => { B.settings.ticketSync = $('#sTicketSync').checked; persist(); if (B.settings.ticketSync) toast('From now on, moving a card from a ticket also moves the ticket.'); };
+api.onTicketMoved(({ text, error }) => toast(text, error ? 6000 : 3400));
 $$('#sSummary button').forEach((b) => (b.onclick = () => { B.settings.summary = b.dataset.v; persist(); drawSettings(); if (openId) initSummary(cardById(openId)); }));
 $('#sDaily').onchange = () => { B.settings.dailyReminder = $('#sDaily').checked; persist(); drawDailyNudge(); };
 $('#sBrowser').onchange = () => { B.settings.browser = $('#sBrowser').checked; persist(); toast(B.settings.browser ? "Claude's browser is on for new messages." : "Claude's browser is off. Claude won't open web pages from the board."); };
@@ -1867,7 +1869,7 @@ $('#nRemind').onchange = () => ntSet('remind', Number($('#nRemind').value));
 const ntQuiet = () => { notif().quiet = { on: $('#nQuiet').checked, from: $('#nQuietFrom').value || '22:00', to: $('#nQuietTo').value || '08:00' }; persist(); };
 $('#nQuiet').onchange = ntQuiet; $('#nQuietFrom').onchange = ntQuiet; $('#nQuietTo').onchange = ntQuiet;
 $('#nTest').onclick = () => { api.testNotification('done'); toast('Sent. If no banner shows, allow Claude Board in System Settings → Notifications.'); };
-api.onShell(({ cmd, cardId }) => { if (cmd === 'open' && cardById(cardId)) openChat(cardId); if (cmd === 'new') openNew(); if (cmd === 'update') openUpdate(); });
+api.onShell(({ cmd, cardId }) => { if (cmd === 'open' && cardById(cardId)) openChat(cardId); if (cmd === 'new') openNew(); if (cmd === 'update') openUpdate(); if (cmd === 'updatePrompt') promptUpdate(); });
 
 // ---------- review what Claude changed ----------
 const chg = { list: [], sel: null, cardId: null };
@@ -2151,13 +2153,11 @@ function drawVoices() {
   const de = voices().filter((v) => /^(en|de)/.test(v.lang)).sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
   $('#sVoice').innerHTML = '<option value="">Automatic (English or German)</option>' + de.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} · ${esc(v.lang)}</option>`).join('');
   $('#sVoice').value = B.settings.voice || ''; $('#sRate').value = B.settings.voiceRate || 1.05;
+  $('#sVoiceLang').value = B.settings.voiceLang || 'auto'; $('#sVoiceSend').value = B.settings.voiceSend || 'auto'; $('#sVoiceWords').value = B.settings.voiceWords || '';
 }
 speechSynthesis.onvoiceschanged = () => { if ($('#setDlg').open) drawVoices(); };
-  $('#sVoiceLang').value = B.settings.voiceLang || 'auto'; $('#sVoiceSend').value = B.settings.voiceSend || 'auto'; $('#sVoiceWords').value = B.settings.voiceWords || '';
 $('#sVoice').onchange = () => { B.settings.voice = $('#sVoice').value; persist(); };
 $('#sRate').onchange = () => { B.settings.voiceRate = +$('#sRate').value; persist(); };
-$('#sVoiceTest').onclick = () => speak('Hi! This is how Claude Board reads replies aloud. Hallo, so klingt es auf Deutsch.');
-const _showPane = showPane;
 async function drawVoiceModel() {
   const s = await api.voiceStatus();
   $('#voiceState').textContent = !s.bin ? 'Voice needs whisper.cpp: run “brew install whisper-cpp” in Terminal.' : s.model ? 'Voice is ready. Press the mic in any chat, talk, and pause.' : 'Almost ready: download the speech model below.';
@@ -2179,6 +2179,8 @@ api.onVoiceProgress(({ got, total, done }) => {
 $('#sVoiceLang').onchange = () => { B.settings.voiceLang = $('#sVoiceLang').value; persist(); };
 $('#sVoiceSend').onchange = () => { B.settings.voiceSend = $('#sVoiceSend').value; persist(); };
 $('#sVoiceWords').onchange = () => { B.settings.voiceWords = $('#sVoiceWords').value.trim(); persist(); };
+$('#sVoiceTest').onclick = () => speak('Hi! This is how Claude Board reads replies aloud. Hallo, so klingt es auf Deutsch.');
+const _showPane = showPane;
 showPane = function (pane) { _showPane(pane); if (pane === 'plane') drawPlaneSettings(); if (pane === 'voice') drawVoices(); };
 const shellWait = setInterval(() => { if (!B) return; clearInterval(shellWait); drawPlaneSettings(); }, 150);
 
@@ -2287,10 +2289,10 @@ function drawUpdate(u) {
 }
 api.updateStatus().then(drawUpdate).catch(() => {});
 api.onUpdate((u) => drawUpdate(u));
-async function openUpdate() {
+async function openUpdate(quiet) {
   let s; try { s = await api.updateStatus(); } catch { return; }
   drawUpdate(s);
-  if (!s.available) { toast('You\'re on the latest version.'); return; }
+  if (!s.available || s.busy) { if (quiet !== true) toast('You\'re on the latest version.'); return; }
   $('#udTitle').textContent = `Claude Board ${s.latest} is ready`;
   $('#udSub').textContent = `You have version ${s.current}. Your chats, cards and settings stay exactly as they are.`;
   $('#udNotes').innerHTML = s.notes ? md(s.notes) : '<p class="note">No release notes for this version.</p>';
@@ -2300,7 +2302,12 @@ async function openUpdate() {
   $('#udProg').hidden = true; $('#udInstall').disabled = false; $('#udLater').disabled = false;
   if (!$('#updDlg').open) $('#updDlg').showModal();
 }
-$('#updateBtn').onclick = openUpdate;
+// asked by the app itself (at launch, or about twice a day): wait until no other window or tour is open
+function promptUpdate() {
+  if (document.querySelector('dialog[open]') || !$('#coach').hidden) { setTimeout(promptUpdate, 10000); return; }
+  openUpdate(true);
+}
+$('#updateBtn').onclick = () => openUpdate();
 $('#updOpen').onclick = () => { $('#setDlg').close(); openUpdate(); };
 $('#updCheck').onclick = async () => {
   const b = $('#updCheck'); b.disabled = true; $('#updState').textContent = 'Checking…';

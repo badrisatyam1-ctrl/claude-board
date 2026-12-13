@@ -20,6 +20,8 @@ export function planeClient({ url, slug, key }) {
     states: async (pid) => { const r = await req('GET', `${ws}/projects/${pid}/states/`); return r.results || r; },
     issues: async (pid) => { const r = await items(pid, '?per_page=100&order_by=-updated_at'); return r.results || r; },
     comment: (pid, iid, html) => items(pid, `${iid}/comments/`, 'POST', { comment_html: html }),
+    issue: (pid, iid) => items(pid, `${iid}/`),
+    update: (pid, iid, body) => items(pid, `${iid}/`, 'PATCH', body),
     link: (projectIdent, seq) => `${base.replace('://api.', '://app.')}/${slug}/browse/${projectIdent}-${seq}/`,
   };
 }

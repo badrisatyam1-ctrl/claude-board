@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('board', {
   onBoard: on('board:changed'),
   onBoardReplace: on('board:replace'),
   onCardPatch: on('card:patch'),
+  onTicketMoved: on('ticket:moved'),
   onEvent: on('chat:event'),
   onRunState: on('run:state'),
   onPerm: on('perm:request'),

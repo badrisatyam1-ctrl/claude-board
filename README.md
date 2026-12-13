@@ -28,7 +28,7 @@ From version 1.1 on, Claude Board updates itself: when a new release is out you 
 - **Review changes.** See a diff of every file Claude edited in a chat. Keep (stage) or undo each one; new files go to the Trash.
 - **Auto model.** Sonnet with low effort for quick questions, Opus with high effort for big tasks. Can be set per chat.
 - **Repeating chats.** Run hourly, daily, on weekdays or weekly, either continuing the same chat or starting a new one each time.
-- **Planning tools.** Connect Plane, Linear, Jira, GitHub Issues or GitLab Issues. Turn tickets into cards and post the result back as a comment (only when you press the button).
+- **Planning tools.** Connect Plane, Linear, Jira, GitHub Issues or GitLab Issues. Turn tickets into cards and post the result back as a comment (only when you press the button). Optionally, cards and tickets stay in step: moving a card moves its ticket (In Progress, In Review, Done), and closing a ticket moves its card to Done.
 - **Menu bar icon and notifications** for chats that need you, are working or just finished.
 - **Summaries.** Plain-language summary of Claude's last reply, on demand.
 - **Voice.** Dictate messages, have replies read aloud, or use hands-free talk mode.

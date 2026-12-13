@@ -283,6 +283,7 @@
       <section data-pane="plane" hidden>
         <h3>Planning tools</h3>
         <p class="lead">Turn tickets into chats, and post Claude's result back as a comment. Connect as many tools as you use. Keys are stored encrypted in your macOS keychain and never shown again.</p>
+        <div class="set-row"><div><b>Update tickets when cards move</b><p>Moving a card from a ticket moves the ticket too: In Progress, In Review (or Testing), Done. Works for Plane, Linear and Jira; GitHub and GitLab issues close on Done and reopen if the card leaves Done. The other way too: when a ticket is closed in the tool, its card moves to Done (checked every 2 minutes).</p></div><label class="switch"><input type="checkbox" id="sTicketSync"><span></span></label></div>
         <div class="tk-providers" id="tkProviders"></div>
       </section>
       <section data-pane="notifications" hidden>
@@ -312,7 +313,6 @@
         <h3>Voice</h3>
         <p class="lead">Speech is turned into text on this Mac with whisper.cpp. No audio leaves your computer. It understands German and English.</p>
         <p id="voiceState" class="note"></p>
-        <div class="set-row"><div><b>Read replies aloud</b><p>In talk mode, Claude's replies are spoken with your Mac's voice. Long replies are summed up first. Nothing leaves your Mac except that short summary request.</p></div>
         <div class="set-row"><div><b>Speech model</b><p id="vModelNote">Checking…</p><div class="vdl" id="vDl" hidden><i id="vDlBar"></i></div></div>
           <button class="btn" type="button" id="vModelGet" hidden>Download</button></div>
         <div class="set-row"><div><b>Language I speak</b><p>Pick one if you always speak the same language. Whisper makes fewer mistakes when it doesn't have to guess.</p></div>
@@ -321,6 +321,7 @@
           <select id="sVoiceSend"><option value="auto">Send right away</option><option value="fill">Put text in the box</option></select></div>
         <div class="set-row"><div><b>Words it should know</b><p>Names, products and terms you use a lot, separated by commas. The open chat's own words are added automatically.</p></div>
           <input id="sVoiceWords" placeholder="Move2Pay, Flutter, Supabase, Tailscale"></div>
+        <div class="set-row"><div><b>Read replies aloud</b><p>In talk mode, Claude's replies are spoken with your Mac's voice. Long replies are summed up first. Nothing leaves your Mac except that short summary request.</p></div>
           <select id="sVoice"></select></div>
         <div class="set-row"><div><b>Speaking speed</b></div><input type="range" id="sRate" min="0.7" max="1.6" step="0.05"></div>
         <div class="row end"><button class="btn" type="button" id="sVoiceTest">Test voice</button></div>
@@ -329,7 +330,7 @@
         <h3>Updates</h3>
         <p class="lead">New versions come straight from Claude Board's GitHub releases. Installing one takes about a minute and keeps all your chats, cards and settings.</p>
         <div class="upd-card"><svg viewBox="0 0 512 512" aria-hidden="true"><use href="#cbLogo"/></svg><div><b>Claude Board <span id="updVer"></span></b><p class="note" id="updState">Checking…</p></div><span class="spacer"></span><button class="btn" type="button" id="updCheck">Check now</button><button class="btn accent" type="button" id="updOpen" hidden>Install update</button></div>
-        <div class="set-row"><div><b>Check for updates automatically</b><p>Every few hours. We tell you when there's something new; nothing installs without your click.</p></div><label class="switch"><input type="checkbox" id="sAutoUpdate"><span></span></label></div>
+        <div class="set-row"><div><b>Check for updates automatically</b><p>When the app starts and about twice a day while you're using your Mac. When there's a new version we ask you to install it; nothing installs without your click.</p></div><label class="switch"><input type="checkbox" id="sAutoUpdate"><span></span></label></div>
         <div class="set-row"><div><b>Release notes and source code</b><p>Every version, with what changed.</p></div><button class="btn" type="button" id="updReleases">Open on GitHub</button></div>
       </section>
     </div>
@@ -499,7 +500,7 @@
   <div class="upd-notes" id="udNotes"></div>
   <p class="upd-warn" id="udWarn" hidden></p>
   <div class="upd-prog" id="udProg" hidden><div class="bar"><i id="udBar"></i></div><span class="note" id="udProgText"></span></div>
-  <div class="row end"><button class="btn ghost" type="button" id="udPage">What's new on GitHub</button><span class="spacer"></span><button class="btn" type="button" id="udLater">Later</button><button class="btn accent" type="button" id="udInstall">Install and restart</button></div>
+  <div class="row end"><button class="btn ghost" type="button" id="udPage">What's new on GitHub</button><span class="spacer"></span><button class="btn" type="button" id="udLater" title="We'll remind you tomorrow">Later</button><button class="btn accent" type="button" id="udInstall">Install and restart</button></div>
 </dialog>
 
 <div class="coach" id="coach" hidden>
