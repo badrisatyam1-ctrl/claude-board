@@ -4,11 +4,17 @@
 
 A sprint board for your Claude Code chats. A macOS desktop app (Electron) that puts every Claude Code chat on a card, so you can see what's waiting for you, what's running and what's done, and keep working with Claude from the board or from your phone.
 
-It sits next to Claude Code rather than replacing it: chats are the same sessions you see in Claude Code, and changes sync both ways.
+It sits next to Claude Code rather than replacing it: chats are the same sessions you see in Claude Code, and changes sync both ways. No API key, no extra subscription: it uses the Claude Code you already have.
 
-## Download
+<p align="center"><img src="docs/img/demo.gif" width="800" alt="Claude Board: chats on a board, a chat open on a card, the phone app, dark theme"></p>
 
-Get the latest Mac app (Apple Silicon) from [Releases](https://github.com/bouchinaseifeddine/claude-board/releases/latest), or visit the [website](https://claude-board.netlify.app). It isn't notarised by Apple yet: the first time, open it from *System Settings → Privacy & Security → Open Anyway*.
+## Install
+
+You need a Mac with Apple Silicon (M1 or newer) and [Claude Code](https://docs.claude.com/en/docs/claude-code) installed and signed in. Intel Macs, Windows and Linux aren't supported yet.
+
+1. Download the latest app from [Releases](https://github.com/bouchinaseifeddine/claude-board/releases/latest) and move it to `/Applications`.
+2. Open it once. macOS blocks it the first time, because the app isn't notarised by Apple yet (that needs a paid Apple developer account). Go to *System Settings → Privacy & Security* and click *Open Anyway*. If you'd rather not, [build it from source](#run-it-from-source).
+3. Your Claude Code chats show up on the board. Pick the features you want on the welcome screen, and you're done.
 
 From version 1.1 on, Claude Board updates itself: when a new release is out you get an **Update** button, and one click downloads it from GitHub, swaps the app and restarts it. Your chats, cards and settings stay. (Version 1.0.0 doesn't have this yet, so download 1.1 once by hand.)
 
@@ -30,9 +36,34 @@ From version 1.1 on, Claude Board updates itself: when a new release is out you 
 - **Phone access.** A web app on your phone (pair with a QR code), with the same board and chats. Works on your home Wi-Fi, and from anywhere with [Tailscale](https://tailscale.com) (free for personal use, nothing exposed to the internet). Optional switch to keep the Mac awake while phone access is on.
 - **Devices.** View and control iOS simulators and Android emulators.
 - **Claude's browser.** A browser Claude can drive, visible on the board and on the phone.
-- **Themes** and a welcome tour.
+- **Themes.** Light and dark.
 
-## Run it
+### Optional tools
+
+Some features use tools you may already have. Without them, the rest of the app works as normal.
+
+| Feature | Needs |
+| --- | --- |
+| Pull / merge request badges | [`gh`](https://cli.github.com) (GitHub) or [`glab`](https://gitlab.com/gitlab-org/cli) (GitLab), signed in |
+| iOS simulators | Xcode, plus [`idb`](https://fbidb.io) for input |
+| Android emulators | `adb` (Android SDK platform tools) |
+| Phone access from outside your home | [Tailscale](https://tailscale.com) on the Mac and the phone |
+| Voice input | whisper.cpp, see below |
+
+### Voice setup
+
+Speech is turned into text on your Mac with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). It understands English and German.
+
+```bash
+brew install whisper-cpp
+mkdir -p ~/Library/Application\ Support/Claude\ Board/whisper
+curl -L -o ~/Library/Application\ Support/Claude\ Board/whisper/ggml-base.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+```
+
+Then check *Settings → Voice*: it should say "Voice is ready".
+
+## Run it from source
 
 Requires macOS, Node.js 20+ and Claude Code installed and signed in.
 
@@ -65,7 +96,22 @@ The app ends up in `dist/mac-arm64/`. Move it to `/Applications`.
 | `devices.mjs`, `browser.mjs`, `browser-mcp.cjs` | Simulators/emulators and Claude's browser |
 | `usage.mjs` | Usage limits |
 
-Your board, chats and keys stay on your Mac. The board lives in the app's data folder, and API keys (such as those for your planning tools) are encrypted with the macOS keychain.
+## Privacy
+
+- **No telemetry, no analytics, no account.** Claude Board has no server of its own.
+- **Your chats** go to Anthropic through Claude Code, exactly as they do without Claude Board.
+- **Extra Claude calls:** summaries, the daily sync and read-aloud summaries are small requests on your own Claude plan. The usage panel and auto model don't use any.
+- **Your board** lives in `~/Library/Application Support/Claude Board`. Planning-tool keys are encrypted with the macOS keychain and only sent to that tool.
+- **Voice:** audio never leaves your Mac.
+- **Phone access** is off until you turn it on. It runs a small server on your Mac (port 7420), and every request needs the pairing token from the QR code. On your home Wi-Fi the connection is plain HTTP, so use it only on networks you trust. Over Tailscale it is encrypted.
+- **Claude's browser** keeps its own sign-ins, separate from your normal browser.
+- **Updates** are checked against GitHub Releases.
+
+All of this is in the code, so you can check it yourself.
+
+## Contributing
+
+Issues, ideas and pull requests are welcome. To get started, follow [Run it from source](#run-it-from-source) and see [Where things are](#where-things-are). Please keep pull requests small and focused, and describe how you tested them.
 
 ## Support
 

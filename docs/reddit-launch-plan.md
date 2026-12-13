@@ -37,33 +37,33 @@ Answers to the open questions (from the code):
 ## 2. Still missing before we post (week 0)
 
 **License (blocker)**
-- [x] License: MIT. LICENSE file added, package.json and README updated (not committed yet).
+- [x] License: MIT. LICENSE file added, package.json and README updated (committed and pushed, fa92d16).
 
 **README**
-- [ ] GIF at the top (none yet). 20–40 s: chat on a card → Claude edits files → review / undo → same chat on the phone.
-- [ ] Screenshots: `website/img/` already has board, chat, dark and phone. Add them to the README.
-- [ ] 3-step install for users (download → Open Anyway → sign in to Claude Code). Today "Run it" is the developer setup.
-- [ ] Say clearly: **Apple Silicon Macs only** for now. Requires Claude Code installed and signed in.
-- [ ] Explain the "not notarised" warning in one honest line (no paid Apple developer account yet; the code is open, build it yourself if you prefer).
-- [ ] Voice setup steps: it needs `whisper-cli` (Homebrew `whisper-cpp`) and the `ggml-base.bin` model in the app data `whisper/` folder. The app only says "missing", it doesn't help you install it.
-- [ ] Optional tools: `gh` / `glab` for PR/MR badges, `idb` / `adb` for devices, Tailscale for remote phone access.
-- [ ] CONTRIBUTING.md (how to run, where things are, PR rules) and a short roadmap (Intel / Windows / Linux, notarisation, …).
+- [~] GIF at the top: `docs/img/demo.gif` is a slideshow of the website screenshots (board, chat, phone, dark) with captions. Still to do: a real screen recording (20–40 s: chat on a card → Claude edits files → review / undo → same chat on the phone).
+- [x] Screenshots: covered by the GIF for now.
+- [x] 3-step install (README draft).
+- [x] Apple Silicon only + Claude Code needed (README draft).
+- [x] "Not notarised" explained, with a link to build from source (README draft).
+- [x] Voice setup steps (README draft).
+- [x] Optional tools table (README draft).
+- [~] Contributing: short README section added. Still to do: CONTRIBUTING.md file and a roadmap.
 - [ ] "good first issue" labels on GitHub (couldn't check: `gh` isn't installed here).
 
-**Privacy section (replace the one paragraph)**
-- [ ] No telemetry, no analytics, no account with us.
-- [ ] Your chats go to Anthropic through Claude Code, exactly as before. Claude Board adds no server of its own.
-- [ ] Summaries, daily sync and read-aloud summaries are extra Claude calls on your plan.
-- [ ] Voice: audio stays on the Mac (whisper.cpp).
-- [ ] Phone access: a small server on your Mac (port 7420, all interfaces), off until you turn it on, protected by a pairing token. On home Wi-Fi it is plain HTTP, so use it only on trusted networks; Tailscale traffic is encrypted.
-- [ ] Planning-tool keys are encrypted with the macOS keychain and sent only to that tool.
-- [ ] Claude's browser keeps its own logins, separate from your normal browser.
+**Privacy section** — done in the README draft (all points below):
+- [x] No telemetry, no analytics, no account with us.
+- [x] Your chats go to Anthropic through Claude Code, exactly as before. Claude Board adds no server of its own.
+- [x] Summaries, daily sync and read-aloud summaries are extra Claude calls on your plan.
+- [x] Voice: audio stays on the Mac (whisper.cpp).
+- [x] Phone access: a small server on your Mac (port 7420, all interfaces), off until you turn it on, protected by a pairing token. On home Wi-Fi it is plain HTTP, so use it only on trusted networks; Tailscale traffic is encrypted.
+- [x] Planning-tool keys are encrypted with the macOS keychain and sent only to that tool.
+- [x] Claude's browser keeps its own logins, separate from your normal browser.
 
 **Other**
 - [ ] Before / after image: 5 terminal tabs vs one board.
 - [ ] Post from a real account with comment history; read each subreddit's rules and flair.
 - [x] "Not affiliated with Anthropic" is already in the README and on the website.
-- [ ] `docs/` is not committed yet.
+- [x] `docs/` committed and pushed.
 
 ## 3. Where to post
 
@@ -123,7 +123,7 @@ Flair: Showcase (or whatever the sub uses for projects). Post Tue–Thu, 14:00�
 
 **Body:**
 
-[GIF]
+[GIF: upload docs/img/demo.gif, or the real recording once we have it]
 
 I use Claude Code all day. Most days I have 5 or more chats open in different projects, and I kept losing track: which one is waiting for me, which one is still working, what did it change?
 
