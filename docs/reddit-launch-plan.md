@@ -48,7 +48,8 @@ Answers to the open questions (from the code):
 - [x] Voice setup steps (README draft).
 - [x] Optional tools table (README draft).
 - [~] Contributing: short README section added. Still to do: CONTRIBUTING.md file and a roadmap.
-- [ ] "good first issue" labels on GitHub (couldn't check: `gh` isn't installed here).
+- [x] Issues for new contributors: #1 CONTRIBUTING.md and #2 more voice languages (good first issue), #3 Intel Mac build (help wanted).
+- [x] README voice setup updated to the in-app Download button.
 
 **Privacy section** — done in the README draft (all points below):
 - [x] No telemetry, no analytics, no account with us.

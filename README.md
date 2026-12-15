@@ -52,16 +52,12 @@ Some features use tools you may already have. Without them, the rest of the app 
 
 ### Voice setup
 
-Speech is turned into text on your Mac with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). It understands English and German.
+Speech is turned into text on your Mac with [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
 
-```bash
-brew install whisper-cpp
-mkdir -p ~/Library/Application\ Support/Claude\ Board/whisper
-curl -L -o ~/Library/Application\ Support/Claude\ Board/whisper/ggml-base.bin \
-  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
-```
+1. In Terminal, run `brew install whisper-cpp`.
+2. In Claude Board, open *Settings → Voice* and press *Download* to get the speech model (about 570 MB, once).
 
-Then check *Settings → Voice*: it should say "Voice is ready".
+Then press the mic in any chat, talk, and pause.
 
 ## Run it from source
 
@@ -105,7 +101,7 @@ The app ends up in `dist/mac-arm64/`. Move it to `/Applications`.
 - **Voice:** audio never leaves your Mac.
 - **Phone access** is off until you turn it on. It runs a small server on your Mac (port 7420), and every request needs the pairing token from the QR code. On your home Wi-Fi the connection is plain HTTP, so use it only on networks you trust. Over Tailscale it is encrypted.
 - **Claude's browser** keeps its own sign-ins, separate from your normal browser.
-- **Updates** are checked against GitHub Releases.
+- **Downloads:** updates come from GitHub Releases, and the voice model from Hugging Face (only when you press *Download*).
 
 All of this is in the code, so you can check it yourself.
 
