@@ -107,7 +107,7 @@ All of this is in the code, so you can check it yourself.
 
 ## Contributing
 
-Issues, ideas and pull requests are welcome. To get started, follow [Run it from source](#run-it-from-source) and see [Where things are](#where-things-are). Please keep pull requests small and focused, and describe how you tested them.
+Issues, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run from source, build the app, and submit pull requests or bug reports.
 
 ## Support
 
